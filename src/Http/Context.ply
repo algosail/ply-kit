@@ -7,7 +7,7 @@
   Context, contextOf,
   param, paramOr, queryParam, queryOr,
   reqHeader, reqCookie,
-  readForm, readBodyJson, readBodyText
+  readBodyForm, readBodyJson, readBodyText
 ) @
 
 "@plylang/maybe" ( Maybe, fromMaybe ) ~
@@ -79,7 +79,7 @@
 ] ::
 
 '' Reads and parses the request body as application/x-www-form-urlencoded fields.
-.readForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) ) [
+.readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) ) [
   request>> readRequestForm
 ] ::
 

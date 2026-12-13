@@ -40,20 +40,20 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Http/Json](#plylangkithttpjson): `Json`, `jsonFromStr`, `strFromJson`, `emptyJson`, `strJson`, `numJson`, `boolJson`, `nullJson`, `arrayJson`, `arrayOfJson`, `entriesOfJson`, `atJson`, `strOfJson`, `numOfJson`, `boolOfJson`, `isNullJson`, `insertJson`, `putStr`, `putNum`, `putBool`, `strAt`, `maybeStrAt`, `numAt`, `boolAt`, `boolNumAt`
 - [Http/Cookie](#plylangkithttpcookie): `SameSite`, `SameSiteLax`, `SameSiteStrict`, `SameSiteNone`, `Cookie`, `cookie`, `withMaxAge`, `withCookiePath`, `allowJsCookie`, `allowHttpCookie`, `withSameSite`, `expireCookie`, `clearCookie`, `isHttps`, `serializeCookie`, `signValue`, `verifyValue`, `signedCookie`, `verifySignedCookie`, `issueSignedCookie`, `readSignedCookie`
 - [Http/Response](#plylangkithttpresponse): `Bytes`, `Response`, `body`, `bodyBytes`, `json`, `text`, `html`, `noContent`, `redirect`, `redirectTo`, `errorResponse`, `withStatus`, `withHeader`, `withCookie`, `vary`, `statusOf`, `responseHeader`, `bodyOf`
-- [Http/Request](#plylangkithttprequest): `Request`, `Bindings`, `bindingStr`, `hasBinding`, `methodOf`, `urlOf`, `pathOf`, `queryOf`, `requestHeaders`, `requestHeader`, `requestCookies`, `clientOf`, `bindingsOf`, `readText`, `readJson`
+- [Http/Request](#plylangkithttprequest): `Request`, `Bindings`, `bindingStr`, `hasBinding`, `methodOf`, `urlOf`, `pathOf`, `queryOf`, `requestHeaders`, `requestHeader`, `requestCookies`, `clientOf`, `bindingsOf`, `readText`, `readJson`, `readForm`
 - [Http/Form](#plylangkithttpform): `FormMap`, `firstField`, `trimmedField`, `hasField`, `queryField`, `paramAt`
-- [Http/Context](#plylangkithttpcontext): `Context`, `contextOf`, `param`, `paramOr`, `queryParam`, `queryOr`, `reqHeader`, `reqCookie`, `readForm`, `readBodyJson`, `readBodyText`
+- [Http/Context](#plylangkithttpcontext): `Context`, `contextOf`, `param`, `paramOr`, `queryParam`, `queryOr`, `reqHeader`, `reqCookie`, `readBodyForm`, `readBodyJson`, `readBodyText`
 - [Auth/Password](#plylangkitauthpassword): `PasswordHash`, `dummyHash`, `hashPassword`, `verifyPassword`
 - [Route/Pattern](#plylangkitroutepattern): `href`, `safeLocalPath`, `encodeUri`
 - [Route/LoadResult](#plylangkitrouteloadresult): `LoadResult`, `LoadOk`, `LoadRedirect`, `LoadError`, `okResult`, `statusResult`, `redirectResult`, `redirectStatusResult`, `errorResult`
-- [Route/Flow](#plylangkitrouteflow): `loadOk`, `loadRedirect`, `loadError`, `loadNotFound`, `loadForbidden`, `orHttpError`, `orNotFound`, `requireFound`, `thenLoad`, `mapLoad`, `withLoaded`, `withLoadEither`, `actOk`, `actReturn`, `actRedirect`, `actError`, `actNotFound`, `actForbidden`, `actOrError`, `actOrNotFound`, `actRequireFound`, `thenAct`, `mapAct`, `withAct`, `withActEither`, `finishAct`
+- [Route/Flow](#plylangkitrouteflow): `loadOk`, `loadRedirect`, `loadError`, `loadServerError`, `loadNotFound`, `loadForbidden`, `orHttpError`, `orServerError`, `orNotFound`, `orFound`, `requireFound`, `thenLoad`, `mapLoad`, `withLoaded`, `withLoadEither`, `withLoad`, `actOk`, `actReturn`, `actRedirect`, `actError`, `actServerError`, `actNotFound`, `actForbidden`, `actOrError`, `actOrServerError`, `actOrNotFound`, `actOrFound`, `actRequireFound`, `thenAct`, `mapAct`, `withAct`, `withActEither`, `withActOk`, `finishAct`
 - [Route](#plylangkitroute): `Route`, `Layout`, `PageView`, `LayoutView`, `ActionResult`, `Respond`, `Render`, `renderView`, `renderPage`, `renderResult`, `methodHandler`, `page`, `pageWith`, `pageFull`, `endpoint`, `onMethod`, `onGet`, `onPost`, `onPut`, `onPatch`, `onDelete`, `withHead`, `layout`, `layoutWith`, `staticRoute`, `paths`
 - [Route/App](#plylangkitrouteapp): `App`, `EarlyHandler`, `application`, `applicationWith`, `withMiddleware`, `withError`, `withAppHead`, `withEarlyHandlers`
 - [Middleware](#plylangkitmiddleware): `Middleware`, `before`, `after`, `around`, `shortCircuit`, `whenContext`, `forRoute`, `composeMiddleware`, `cors`, `trailingSlash`, `etag`
 - [Middleware/Csp](#plylangkitmiddlewarecsp): `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
 - [Middleware/Csrf](#plylangkitmiddlewarecsrf): `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfMiddleware`, `csrfWith`, `csrfToken`, `csrfField`
 - [Html/Document](#plylangkithtmldocument): `escapeText`, `renderDocument`, `Head`, `HeadPatch`, `FieldUpdate`, `Keep`, `Replace`, `defaultHead`, `applyHeadPatch`, `emptyPatch`, `mergePatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `headLinks`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
-- [Html/Style](#plylangkithtmlstyle): `classed`, `bindCssClass`
+- [Html/Style](#plylangkithtmlstyle): `classed`, `classes`, `bindCssClass`
 - [Html/Island](#plylangkithtmlisland): `island`
 - [Html/Fragment](#plylangkithtmlfragment): `fragment`, `swapTarget`, `appendTo`, `prependTo`
 - [Live](#plylangkitlive): `LiveEvent`, `liveEvent`, `withEventType`, `withEventId`, `withRetry`, `liveRoute`, `broadcast`, `invalidateFragment`
@@ -685,7 +685,11 @@ Bridge helpers connecting @plylang/css classes with @plylang/dom elements and re
 
 #### `.classed ( a. HasAttr a => a Class -- a ) ::`
 
-Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute.
+Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute (merging with existing classes).
+
+#### `.classes ( a. HasAttr a => a ( Array Class ) -- a ) ::`
+
+Attaches an array of @plylang/css Classes to any @plylang/dom element or View in a single merged class attribute.
 
 #### `.bindCssClass ( ( Behavior s ) ( View a ) ( s -- Bool ) Class -- ( Behavior s ) ( View a ) ) ::`
 
@@ -736,7 +740,7 @@ Looks up a request header by name (case-insensitive).
 
 Looks up a request cookie by name.
 
-#### `.readForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) ) ::`
+#### `.readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) ) ::`
 
 Reads and parses the request body as application/x-www-form-urlencoded fields.
 
@@ -817,15 +821,15 @@ Creates an expired cookie for the given name, clearing the Secure flag when secu
 
 #### `.signValue ( Str Str -- Str ) ::`
 
-HMAC-SHA-256. The value and the signature sit in one string, separated by a dot.
+HMAC-SHA-256 (subject-first: value, then secret). The value and the signature sit in one string, separated by a dot.
 
 #### `.verifyValue ( Str Str -- ( Maybe Str ) ) ::`
 
-The value, when the signature is ours. A broken one is empty.
+The value, when the signature is ours (subject-first: signed string, then secret). A broken one is empty.
 
 ```ply
-"secret" "abc" signValue "secret" swap verifyValue "" fromMaybe  ' => "abc"
-"secret" "abc" signValue "other" swap verifyValue "" fromMaybe  ' => ""
+"abc" "secret" signValue "secret" verifyValue "" fromMaybe  ' => "abc"
+"abc" "secret" signValue "other" verifyValue "" fromMaybe  ' => ""
 ```
 
 #### `.signedCookie ( Cookie Str -- Cookie ) ::`
@@ -1553,6 +1557,10 @@ Returns a 303 redirect LoadResult Task for the given location.
 
 Returns an error LoadResult Task with the given HTTP status code and message.
 
+#### `.loadServerError ( -- ( Task ( LoadResult a ) ) ) ::`
+
+Returns a 500 Internal Server Error LoadResult Task.
+
 #### `.loadNotFound ( Str -- ( Task ( LoadResult a ) ) ) ::`
 
 Returns a 404 Not Found LoadResult Task with the given message.
@@ -1565,6 +1573,10 @@ Returns a 403 Forbidden LoadResult Task with the given message.
 
 Converts a Task Either into a LoadResult Task, mapping Left to an HTTP error status and message.
 
+#### `.orServerError ( ( Task ( Either e a ) ) -- ( Task ( LoadResult a ) ) ) ::`
+
+Converts a Task Either into a LoadResult Task, mapping Left to 500 Internal Server Error.
+
 #### `.requireFound ( ( Maybe a ) Str -- ( Task ( LoadResult a ) ) ) ::`
 
 Converts a Maybe into a LoadResult Task, turning Nothing into a 404 error with the given message.
@@ -1572,6 +1584,10 @@ Converts a Maybe into a LoadResult Task, turning Nothing into a 404 error with t
 #### `.orNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( LoadResult a ) ) ) ::`
 
 Maps Left to an HTTP error (status, error message) and Right Nothing to a 404 error (not-found message).
+
+#### `.orFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( LoadResult a ) ) ) ::`
+
+Maps Left to 500 Internal Server Error and Right Nothing to a 404 error with the given message.
 
 #### `.thenLoad ( ( Task ( LoadResult a ) ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) ) ::`
 
@@ -1589,6 +1605,10 @@ Runs a loaded step on the current pipeline value and folds its result into the n
 
 Runs a fallible Task Either step, mapping Left to (status, message), and folds Right into the state.
 
+#### `.withLoad ( ( Task ( LoadResult a ) ) ( a -- ( Task ( Either e b ) ) ) ( a b -- c ) -- ( Task ( LoadResult c ) ) ) ::`
+
+Runs a fallible Task Either step, mapping Left to 500 Internal Server Error, and folds Right into the state.
+
 #### `.actOk ( a -- ( Task ( Either ActionResult a ) ) ) ::`
 
 Lifts a value into a continuing method-action pipeline Task (Right).
@@ -1605,6 +1625,10 @@ Short-circuits a method-action pipeline with a 303 redirect Response.
 
 Short-circuits a method-action pipeline with an HTTP error Response.
 
+#### `.actServerError ( -- ( Task ( Either ActionResult a ) ) ) ::`
+
+Short-circuits a method-action pipeline with a 500 Internal Server Error Response.
+
 #### `.actNotFound ( Str -- ( Task ( Either ActionResult a ) ) ) ::`
 
 Short-circuits a method-action pipeline with a 404 Not Found Response.
@@ -1617,6 +1641,10 @@ Short-circuits a method-action pipeline with a 403 Forbidden Response.
 
 Converts a Task Either into an action pipeline, mapping Left to an HTTP error ActionResult.
 
+#### `.actOrServerError ( ( Task ( Either e a ) ) -- ( Task ( Either ActionResult a ) ) ) ::`
+
+Converts a Task Either into an action pipeline, mapping Left to 500 Internal Server Error.
+
 #### `.actRequireFound ( ( Maybe a ) Str -- ( Task ( Either ActionResult a ) ) ) ::`
 
 Converts a Maybe into an action pipeline, turning Nothing into a 404 error ActionResult.
@@ -1624,6 +1652,10 @@ Converts a Maybe into an action pipeline, turning Nothing into a 404 error Actio
 #### `.actOrNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( Either ActionResult a ) ) ) ::`
 
 Maps Left to an HTTP error ActionResult and Right Nothing to a 404 ActionResult.
+
+#### `.actOrFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( Either ActionResult a ) ) ) ::`
+
+Maps Left to 500 Internal Server Error and Right Nothing to a 404 ActionResult with the given message.
 
 #### `.thenAct ( ( Task ( Either ActionResult a ) ) ( a -- ( Task ( Either ActionResult b ) ) ) -- ( Task ( Either ActionResult b ) ) ) ::`
 
@@ -1640,6 +1672,10 @@ Runs an action step on the current pipeline value and folds its result into the 
 #### `.withActEither ( ( Task ( Either ActionResult a ) ) ( a -- ( Task ( Either e b ) ) ) Num Str ( a b -- c ) -- ( Task ( Either ActionResult c ) ) ) ::`
 
 Runs a fallible Task Either step inside an action pipeline, mapping Left to (status, message), and folds Right into the state.
+
+#### `.withActOk ( ( Task ( Either ActionResult a ) ) ( a -- ( Task ( Either e b ) ) ) ( a b -- c ) -- ( Task ( Either ActionResult c ) ) ) ::`
+
+Runs a fallible Task Either step inside an action pipeline, mapping Left to 500 Internal Server Error, and folds Right into the state.
 
 #### `.finishAct ( ( Task ( Either ActionResult ActionResult ) ) -- ( Task ActionResult ) ) ::`
 
@@ -1691,9 +1727,9 @@ A route pattern. A static piece, one segment, or a tail that must stand last.
 
 ### Types
 
-#### `.Segment ( Static Str | Param Str | Rest Str ) ;`
+#### `.Segment ( Static Str | Affix .prefix Str .name Str .suffix Str | Param Str | Rest Str ) ;`
 
-A single parsed route path segment: literal static text, named parameter, or trailing rest capture.
+A single parsed route path segment: literal static text, prefixed/suffixed parameter, named parameter, or trailing rest capture.
 
 #### `.Pattern ( ( Array Segment ) ) -`
 
@@ -1743,8 +1779,11 @@ Instantiates a route pattern string with parameter values, URL-encoding captures
 Validates that a path is a safe local redirect target (starts with /, not //, and contains no backslashes).
 
 ```ply
-"/blog" safeLocalPath "" fromMaybe        ' => "/blog"
+"/blog" safeLocalPath "" fromMaybe  ' => "/blog"
 "//evil.test" safeLocalPath "" fromMaybe  ' => ""
+"/@:space" parsePattern "/@systems" matchPattern "space" atParam  ' => "systems"
+"/v:ver.json" parsePattern "/v2.json" matchPattern "ver" atParam  ' => "2"
+"/@:space/:page" emptyMap "space" "systems" insert "page" "rust" insert href "" fromMaybe  ' => "/@systems/rust"
 ```
 
 ---

@@ -13,7 +13,7 @@
 "Http/Request" (
   Request, Bindings, bindingStr, hasBinding,
   methodOf, urlOf, pathOf, queryOf, requestHeaders, requestHeader, requestCookies,
-  clientOf, bindingsOf, readText, readJson
+  clientOf, bindingsOf, readText, readJson, readForm
 ) @
 "Http/Form" @
 "Http/Context" @

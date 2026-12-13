@@ -2,12 +2,12 @@
 '' Short-circuits redirects and errors automatically so route handlers read top-to-bottom.
 
 (
-  loadOk, loadRedirect, loadError, loadNotFound, loadForbidden,
-  orHttpError, orNotFound, requireFound,
-  thenLoad, mapLoad, withLoaded, withLoadEither,
-  actOk, actReturn, actRedirect, actError, actNotFound, actForbidden,
-  actOrError, actOrNotFound, actRequireFound,
-  thenAct, mapAct, withAct, withActEither, finishAct
+  loadOk, loadRedirect, loadError, loadServerError, loadNotFound, loadForbidden,
+  orHttpError, orServerError, orNotFound, orFound, requireFound,
+  thenLoad, mapLoad, withLoaded, withLoadEither, withLoad,
+  actOk, actReturn, actRedirect, actError, actServerError, actNotFound, actForbidden,
+  actOrError, actOrServerError, actOrNotFound, actOrFound, actRequireFound,
+  thenAct, mapAct, withAct, withActEither, withActOk, finishAct
 ) @
 
 "@plylang/prelude" ( map, of, chain, add, show, concat ) ~
@@ -30,6 +30,8 @@
 .loadRedirect ( Str -- ( Task ( LoadResult a ) ) ) [ redirectResult of ] ::
 '' Returns an error LoadResult Task with the given HTTP status code and message.
 .loadError ( Num Str -- ( Task ( LoadResult a ) ) ) [ errorResult of ] ::
+'' Returns a 500 Internal Server Error LoadResult Task.
+.loadServerError ( -- ( Task ( LoadResult a ) ) ) [ 500 "Internal server error." loadError ] ::
 '' Returns a 404 Not Found LoadResult Task with the given message.
 .loadNotFound ( Str -- ( Task ( LoadResult a ) ) ) [ 404 swap loadError ] ::
 '' Returns a 403 Forbidden LoadResult Task with the given message.
@@ -43,6 +45,11 @@
 '' Converts a Task Either into a LoadResult Task, mapping Left to an HTTP error status and message.
 .orHttpError ( ( Task ( Either e a ) ) Num Str -- ( Task ( LoadResult a ) ) ) [
   [ eitherToLoaded ] cons cons map
+] ::
+
+'' Converts a Task Either into a LoadResult Task, mapping Left to 500 Internal Server Error.
+.orServerError ( ( Task ( Either e a ) ) -- ( Task ( LoadResult a ) ) ) [
+  500 "Internal server error." orHttpError
 ] ::
 
 .maybeToLoaded ( ( Maybe a ) Str -- ( LoadResult a ) ) [
@@ -63,6 +70,11 @@
 '' Maps Left to an HTTP error (status, error message) and Right Nothing to a 404 error (not-found message).
 .orNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( LoadResult a ) ) ) [
   [ eitherMaybeToLoaded ] cons cons cons map
+] ::
+
+'' Maps Left to 500 Internal Server Error and Right Nothing to a 404 error with the given message.
+.orFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( LoadResult a ) ) ) [
+  [ 500 "Internal server error." ] dip orNotFound
 ] ::
 
 .stepLoaded ( ( LoadResult a ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) ) [
@@ -117,6 +129,16 @@
   [ [ liftLoadEither ] cons cons cons ] dip withLoaded
 ] ::
 
+'' Runs a fallible Task Either step, mapping Left to 500 Internal Server Error, and folds Right into the state.
+.withLoad (
+  ( Task ( LoadResult a ) )
+  ( a -- ( Task ( Either e b ) ) )
+  ( a b -- c )
+  -- ( Task ( LoadResult c ) )
+) [
+  [ 500 "Internal server error." ] dip withLoadEither
+] ::
+
 ' --------------------------------------------------------------------------------------------------
 ' Method action pipeline: Task ( Either ActionResult a )
 
@@ -128,6 +150,8 @@
 .actRedirect ( Str -- ( Task ( Either ActionResult a ) ) ) [ redirect Respond actReturn ] ::
 '' Short-circuits a method-action pipeline with an HTTP error Response.
 .actError ( Num Str -- ( Task ( Either ActionResult a ) ) ) [ errorResponse Respond actReturn ] ::
+'' Short-circuits a method-action pipeline with a 500 Internal Server Error Response.
+.actServerError ( -- ( Task ( Either ActionResult a ) ) ) [ 500 "Internal server error." actError ] ::
 '' Short-circuits a method-action pipeline with a 404 Not Found Response.
 .actNotFound ( Str -- ( Task ( Either ActionResult a ) ) ) [ 404 swap actError ] ::
 '' Short-circuits a method-action pipeline with a 403 Forbidden Response.
@@ -141,6 +165,11 @@
 '' Converts a Task Either into an action pipeline, mapping Left to an HTTP error ActionResult.
 .actOrError ( ( Task ( Either e a ) ) Num Str -- ( Task ( Either ActionResult a ) ) ) [
   [ eitherToAct ] cons cons map
+] ::
+
+'' Converts a Task Either into an action pipeline, mapping Left to 500 Internal Server Error.
+.actOrServerError ( ( Task ( Either e a ) ) -- ( Task ( Either ActionResult a ) ) ) [
+  500 "Internal server error." actOrError
 ] ::
 
 .maybeToAct ( ( Maybe a ) Str -- ( Either ActionResult a ) ) [
@@ -161,6 +190,11 @@
 '' Maps Left to an HTTP error ActionResult and Right Nothing to a 404 ActionResult.
 .actOrNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( Either ActionResult a ) ) ) [
   [ eitherMaybeToAct ] cons cons cons map
+] ::
+
+'' Maps Left to 500 Internal Server Error and Right Nothing to a 404 ActionResult with the given message.
+.actOrFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( Either ActionResult a ) ) ) [
+  [ 500 "Internal server error." ] dip actOrNotFound
 ] ::
 
 .stepAct ( ( Either ActionResult a ) ( a -- ( Task ( Either ActionResult b ) ) ) -- ( Task ( Either ActionResult b ) ) ) [
@@ -211,6 +245,16 @@
   -- ( Task ( Either ActionResult c ) )
 ) [
   [ [ liftActEither ] cons cons cons ] dip withAct
+] ::
+
+'' Runs a fallible Task Either step inside an action pipeline, mapping Left to 500 Internal Server Error, and folds Right into the state.
+.withActOk (
+  ( Task ( Either ActionResult a ) )
+  ( a -- ( Task ( Either e b ) ) )
+  ( a b -- c )
+  -- ( Task ( Either ActionResult c ) )
+) [
+  [ 500 "Internal server error." ] dip withActEither
 ] ::
 
 .unwrapAction ( ( Either ActionResult ActionResult ) -- ActionResult ) [

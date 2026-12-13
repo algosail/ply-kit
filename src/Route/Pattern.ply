@@ -1,23 +1,31 @@
 '' A route pattern. A static piece, one segment, or a tail that must stand last.
 
 (
-  Segment, Static, Param, Rest, Pattern,
+  Segment, Static, Affix, Param, Rest, Pattern,
   parsePattern, matchPattern, comparePatterns, href, safeLocalPath, hasCaptures, decodeSegment, encodeUri
 ) @
 
 "@plylang/prelude" (
   Ordering, LT, EQ, GT,
-  equal, notEqual, lt, between, compare, max, concat, add, sub, inc, dec, not,
+  equal, notEqual, lt, between, compare, max, concat, add, sub, inc, dec, not, and, or,
   map, filter, any, all, fold, size, isEmpty, show
 ) ~
 "@plylang/maybe" ( Maybe, Just, Nothing, isJust, fromMaybe, whenMaybe ) ~
-"@plylang/strings" ( length, split, startsWith, endsWith, stripPrefix, stripSuffix, contains, charAt, joinWith ) ~
+"@plylang/strings" (
+  length, split, startsWith, endsWith, stripPrefix, stripSuffix,
+  contains, indexOf, slice, skip .strSkip, charAt, joinWith
+) ~
 "@plylang/arrays" ( index, last, take, skip, zipWith ) ~
 "@plylang/map" ( Map, emptyMap, insert, lookup, union ) ~
 "@plylang/effect" ( catch, message ) ~
 
-'' A single parsed route path segment: literal static text, named parameter, or trailing rest capture.
-.Segment ( Static Str | Param Str | Rest Str ) ;
+'' A single parsed route path segment: literal static text, prefixed/suffixed parameter, named parameter, or trailing rest capture.
+.Segment (
+  Static Str
+  | Affix .prefix Str .name Str .suffix Str
+  | Param Str
+  | Rest Str
+) ;
 
 '' Compiled route pattern represented as an ordered array of path Segments.
 .Pattern ( Array Segment ) -
@@ -32,11 +40,11 @@
 .identChar ( Str -- Bool ) [
   dup "_" equal
   [ drop true ]
-  [ dup "0" "9" rot between
+  [ dup "0" "9" between
     [ drop true ]
-    [ dup "A" "Z" rot between
+    [ dup "A" "Z" between
       [ drop true ]
-      [ "a" "z" rot between ]
+      [ "a" "z" between ]
       if ]
     if ]
   if
@@ -61,9 +69,9 @@
 .identStart ( Str -- Bool ) [
   dup "_" equal
   [ drop true ]
-  [ dup "A" "Z" rot between
+  [ dup "A" "Z" between
     [ drop true ]
-    [ "a" "z" rot between ]
+    [ "a" "z" between ]
     if ]
   if
 ] ::
@@ -89,15 +97,59 @@
   "/" split [ filled ] filter
 ] ::
 
-.namedTail ( Str -- Segment ) [
-  dup "{.+}" stripSuffix
-  [ Just -> nip Just>> Rest,
-    Nothing -> drop Param ] call
+.identEnd ( Str Num -- Num ) [
+  dup pick length lt
+  [ dup2 charAt
+    [ Just -> Just>> identChar [ inc identEnd ] [ nip ] if,
+      Nothing -> drop nip ] call ]
+  [ nip ]
+  if
+] ::
+
+.splitColon ( Str Num -- Str Str ) [
+  dup2 [ 0 ] dip slice
+  [ inc strSkip ] dip
+  swap
+] ::
+
+.badSuffix ( Str -- Bool ) [
+  dup "?" endsWith
+  over asksBraces or
+  swap ":" contains or
+] ::
+
+.parseAffixName ( Str Str -- Segment ) [
+  dup 1 identEnd
+  dup2 [ 0 ] dip slice
+  [ strSkip ] dip swap
+  dup "" equal
+  [ drop over "" equal [ nip Param ] [ "" Affix ] if ]
+  [ dup badSuffix
+    [ concat nip Param ]
+    [ Affix ]
+    if ]
+  if
+] ::
+
+.parseAffix ( Str Str -- Segment ) [
+  over "" equal
+  [ dup "{.+}" stripSuffix
+    [ Just -> nip nip Just>> Rest,
+      Nothing -> drop
+        dup "?" endsWith over asksBraces or
+        [ nip Param ]
+        [ dup 0 charAt startsWell [ parseAffixName ] [ nip Param ] if ]
+        if ] call ]
+  [ dup 0 charAt startsWell
+    [ parseAffixName ]
+    [ nip Param ]
+    if ]
+  if
 ] ::
 
 .colonSegment ( Str -- Segment ) [
-  dup ":" stripPrefix
-  [ Just -> nip Just>> namedTail,
+  dup ":" indexOf
+  [ Just -> Just>> splitColon parseAffix,
     Nothing -> drop Static ] call
 ] ::
 
@@ -153,6 +205,7 @@
 
 .namedWell ( Segment -- Bool ) [
   Static -> drop true,
+  Affix -> Affix>> drop nip identName,
   Param -> Param>> identName,
   Rest ->
     Rest>> dup "*" equal
@@ -229,8 +282,24 @@
   pieces [ decodeSegment ] map
 ] ::
 
+.matchAffix ( Str Str Str Str -- ( Maybe ( Map Str Str ) ) ) [
+  rot
+  [ rot stripPrefix ] dip
+  swap
+  [ Just -> Just>>
+      rot stripSuffix
+      [ Just -> Just>>
+          dup "" equal
+          [ drop2 Nothing ]
+          [ [ emptyMap ] dip2 insert Just ]
+          if,
+        Nothing -> drop2 Nothing ] call,
+    Nothing -> drop drop2 Nothing ] call
+] ::
+
 .paired ( Segment Str -- ( Maybe ( Map Str Str ) ) ) [
   Static _ -> [ Static>> ] dip equal emptyMap whenMaybe,
+  Affix _ -> [ Affix>> ] dip matchAffix,
   Param _ -> [ emptyMap swap Param>> ] dip insert Just,
   Rest _ -> [ emptyMap swap Rest>> ] dip insert Just
 ] ::
@@ -299,7 +368,8 @@
 ] ::
 
 .precision ( Segment -- Num ) [
-  Static -> drop 2,
+  Static -> drop 3,
+  Affix -> drop 2,
   Param -> drop 1,
   Rest -> drop 0
 ] ::
@@ -355,8 +425,16 @@
   "/" split [ encodePart ] map "/" joinWith
 ] ::
 
+.affixHref ( ( Map Str Str ) Str Str Str -- ( Maybe Str ) ) [
+  [ swapd lookup keptPart [ encodePart ] map ] dip
+  swap
+  [ Just -> Just>> swap concat concat Just,
+    Nothing -> drop drop2 Nothing ] call
+] ::
+
 .hrefPart ( ( Map Str Str ) Segment -- ( Maybe Str ) ) [
   _ Static -> nip Static>> Just,
+  _ Affix -> Affix>> affixHref,
   _ Param -> Param>> lookup keptPart [ encodePart ] map,
   _ Rest -> Rest>> lookup keptPart [ encodeRest ] map
 ] ::
@@ -456,3 +534,39 @@
   [ "/files/:path{.+}/next" parsePattern drop "" ]
   [ message ] catch
 ] ?
+
+"affixPrefixMatch" < "systems" > [
+  "/@:space" parsePattern
+  "/@systems" matchPattern
+  "space" atParam
+] ??
+
+"affixPrefixRejectsBare" < "?" > [
+  "/@:space" parsePattern
+  "/@" matchPattern
+  "space" atParam
+] ?
+
+"affixPrefixAndSuffix" < "2" > [
+  "/v:ver.json" parsePattern
+  "/v2.json" matchPattern
+  "ver" atParam
+] ??
+
+"affixPriorityOverParam" < "LT" > [
+  "/@:space" parsePattern
+  "/:root" parsePattern
+  comparePatterns show
+] ?
+
+"staticPriorityOverAffix" < "LT" > [
+  "/@featured" parsePattern
+  "/@:space" parsePattern
+  comparePatterns show
+] ?
+
+"affixHref" < "/@systems/rust" > [
+  "/@:space/:page"
+  emptyMap "space" "systems" insert "page" "rust" insert
+  href "" fromMaybe
+] ??

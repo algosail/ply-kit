@@ -41,7 +41,7 @@
 
 '' A fragment name the header and attributes will accept.
 .isValidFragmentName ( Str -- Bool ) [
-  dup length 1 64 rot between
+  dup length 1 64 between
   [ 0 partFrom ]
   [ drop false ]
   if

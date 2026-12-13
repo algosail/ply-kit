@@ -78,9 +78,9 @@
   unrot [ swap concat ] [ nip ] if
 ] ::
 
-'' HMAC-SHA-256. The value and the signature sit in one string, separated by a dot.
+'' HMAC-SHA-256 (subject-first: value, then secret). The value and the signature sit in one string, separated by a dot.
 .signValue ( Str Str -- Str ) [
-  dup2 hmacSha256
+  swap dup2 hmacSha256
   [ nip "." concat ] dip concat
 ] ::
 
@@ -91,7 +91,8 @@
   if
 ] ::
 
-.verifyParts ( Str ( Array Str ) -- ( Maybe Str ) ) [
+.verifyParts ( ( Array Str ) Str -- ( Maybe Str ) ) [
+  swap
   [ dup size dec take "." joinWith ] [ last "" fromMaybe ] bi
   [ swap over hmacSha256 ] dip
   timingEqual
@@ -100,35 +101,36 @@
   if
 ] ::
 
-'' The value, when the signature is ours. A broken one is empty.
+'' The value, when the signature is ours (subject-first: signed string, then secret). A broken one is empty.
 .verifyValue ( Str Str -- ( Maybe Str ) ) [
-  splitSigned
-  [ Just -> Just>> verifyParts,
+  [ splitSigned ] dip
+  swap
+  [ Just -> Just>> swap verifyParts,
     Nothing -> drop2 Nothing ] call
 ] ::
 "kept" < "abc" > [
-  "secret" "abc" signValue "secret" swap verifyValue "" fromMaybe
+  "abc" "secret" signValue "secret" verifyValue "" fromMaybe
 ] ??
 "other" < "" > [
-  "secret" "abc" signValue "other" swap verifyValue "" fromMaybe
+  "abc" "secret" signValue "other" verifyValue "" fromMaybe
 ] ??
 
 '' The same cookie, with the value signed by this secret.
 .signedCookie ( Cookie Str -- Cookie ) [
-  swap dup value>> rot swap signValue >>value
+  over value>> swap signValue >>value
 ] ::
 "signed" < true > [
   "sid" "abc" cookie "secret" signedCookie serializeCookie "HttpOnly" contains
 ] ??
 
-.openedCookie ( Str ( Maybe Str ) -- ( Maybe Str ) ) [
-  _ Just -> Just>> verifyValue,
-  _ Nothing -> drop2 Nothing
+.openedCookie ( ( Maybe Str ) Str -- ( Maybe Str ) ) [
+  Just _ -> [ Just>> ] dip verifyValue,
+  Nothing _ -> drop2 Nothing
 ] ::
 
 '' The cookie of this name, synchronously verified with this secret.
 .verifySignedCookie ( Request Str Str -- ( Maybe Str ) ) [
-  unrot swap requestCookies swap lookup openedCookie
+  [ [ requestCookies ] dip lookup ] dip openedCookie
 ] ::
 
 '' Builds a signed HttpOnly cookie: ( name value secret maxAgeSeconds secure -- Cookie ).
@@ -178,10 +180,10 @@
 
 '' A dot in the value stays part of the value.
 "dotted" < "a.b" > [
-  "secret" "a.b" signValue "secret" swap verifyValue "" fromMaybe
+  "a.b" "secret" signValue "secret" verifyValue "" fromMaybe
 ] ?
 
 '' A changed byte does not verify it.
 "changed" < "" > [
-  "secret" "abc" signValue "x" concat "secret" swap verifyValue "" fromMaybe
+  "abc" "secret" signValue "x" concat "secret" verifyValue "" fromMaybe
 ] ?

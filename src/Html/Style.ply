@@ -1,19 +1,33 @@
 '' Bridge helpers connecting @plylang/css classes with @plylang/dom elements and reactive Views.
 
-( classed, bindCssClass ) @
+( classed, classes, bindCssClass ) @
 
-"@plylang/css" ( Class, className ) ~
+"@plylang/prelude" ( map, equal, append ) ~
+"@plylang/strings" ( joinWith ) ~
+"@plylang/css" ( Class, className, rule, flexRow, padding, rem ) ~
 "@plylang/reactive" ( Behavior ) ~
-"@plylang/dom" ( HasAttr ) ~
-"@plylang/dom/Html" ( attr ) ~
+"@plylang/dom" ( HasAttr, render ) ~
+"@plylang/dom/Html" ( div, attr ) ~
 "@plylang/dom/View" ( View, bindClass ) ~
 
-'' Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute.
+'' Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute (merging with existing classes).
 .classed ( a. HasAttr a => a Class -- a ) [
   className "class" swap attr
+] ::
+
+'' Attaches an array of @plylang/css Classes to any @plylang/dom element or View in a single merged class attribute.
+.classes ( a. HasAttr a => a ( Array Class ) -- a ) [
+  [ className ] map " " joinWith "class" swap attr
 ] ::
 
 '' Reactively toggles a @plylang/css Class on a @plylang/dom View whenever the predicate changes.
 .bindCssClass ( ( Behavior s ) ( View a ) ( s -- Bool ) Class -- ( Behavior s ) ( View a ) ) [
   className bindClass
 ] ::
+
+"classesMergesArray" < true > [
+  [ flexRow ] rule [ 1 rem padding ] rule
+  dup2 [ div swap classed ] dip classed render
+  [ [ <> swap append ] dip append div swap classes render ] dip
+  equal
+] ?
