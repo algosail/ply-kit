@@ -9,7 +9,7 @@
 '' { "url", "data" }. data is the value the island starts from.
 .propsText ( a Str -- Str ) **
 
-'' The module path is /_kit/app/dist/<module>.js.
+'' The module path is `/_kit/app/dist/<module>.js`.
 .moduleUrl ( Str -- Str ) [
   "/_kit/app/dist/" swap concat ".js" concat
 ] ::

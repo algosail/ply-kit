@@ -504,15 +504,15 @@ defaultHead "Outer" headTitle applyHeadPatch clearHeadTitle applyHeadPatch "" ra
 
 #### `.headMetas ( ( Array ( Map Str Str ) ) -- HeadPatch ) ::`
 
-Builds a HeadPatch that replaces the document's <meta> tags.
+Builds a HeadPatch that replaces the document's `<meta>` tags.
 
 #### `.headLinks ( ( Array ( Map Str Str ) ) -- HeadPatch ) ::`
 
-Builds a HeadPatch that replaces the document's <link> tags.
+Builds a HeadPatch that replaces the document's `<link>` tags.
 
 #### `.htmlLang ( Str -- HeadPatch ) ::`
 
-Builds a HeadPatch that sets the <html lang="..."> attribute.
+Builds a HeadPatch that sets the `<html lang="...">` attribute.
 
 ```ply
 defaultHead "fr" htmlLang applyHeadPatch "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument "lang=\"fr\"" contains  ' => true
@@ -520,7 +520,7 @@ defaultHead "fr" htmlLang applyHeadPatch "rtl" htmlDir applyHeadPatch "" rawHtml
 
 #### `.htmlDir ( Str -- HeadPatch ) ::`
 
-Builds a HeadPatch that sets the <html dir="..."> attribute.
+Builds a HeadPatch that sets the `<html dir="...">` attribute.
 
 ```ply
 defaultHead "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument " dir=\"rtl\"" contains  ' => true
@@ -528,19 +528,19 @@ defaultHead "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument " dir=\"rtl\"
 
 #### `.metaTag ( Str Str -- ( Map Str Str ) ) ::`
 
-Builds a <meta name="..." content="..."> map.
+Builds a `<meta name="..." content="...">` map.
 
 #### `.metaProp ( Str Str -- ( Map Str Str ) ) ::`
 
-Builds a <meta property="..." content="..."> map.
+Builds a `<meta property="..." content="...">` map.
 
 #### `.linkTag ( Str Str -- ( Map Str Str ) ) ::`
 
-Builds a <link rel="..." href="..."> map.
+Builds a `<link rel="..." href="...">` map.
 
 #### `.stylesheet ( Str -- ( Map Str Str ) ) ::`
 
-Builds a <link rel="stylesheet" href="..."> map.
+Builds a `<link rel="stylesheet" href="...">` map.
 
 #### `.renderHtml ( ( Html v ) -- RenderedHtml ) ::`
 
@@ -1582,7 +1582,7 @@ Static route serving default robots.txt at /robots.txt.
 
 #### `.robotsWith ( Str -- ( Route s ) ) ::`
 
-Serves /robots.txt advertising <origin>/sitemap.xml.
+Serves `/robots.txt` advertising `<origin>/sitemap.xml`.
 
 #### `.sitemap ( Str ( Array Str ) -- ( Route s ) ) ::`
 

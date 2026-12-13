@@ -54,7 +54,7 @@
   "/robots.txt" "GET" robotsTxt text fixedReply methodHandler endpoint staticRoute
 ] ::
 
-'' Serves /robots.txt advertising <origin>/sitemap.xml.
+'' Serves `/robots.txt` advertising `<origin>/sitemap.xml`.
 .robotsWith ( Str -- ( Route s ) ) [
   rootOrigin "/sitemap.xml" concat robotsSitemap text fixedReply
   "GET" swap methodHandler "/robots.txt" swap endpoint staticRoute

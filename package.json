@@ -1,6 +1,6 @@
 {
   "name": "@plylang/kit",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "license": "MIT",
   "description": "Services and pages the server draws.",
   "type": "module",
@@ -30,13 +30,13 @@
   "dependencies": {
     "@plylang/arrays": "1.0.0",
     "@plylang/css": "1.0.0",
-    "@plylang/dom": "1.0.0",
+    "@plylang/dom": "1.0.1",
     "@plylang/effect": "1.0.0",
     "@plylang/either": "1.0.0",
     "@plylang/map": "1.0.0",
     "@plylang/maybe": "1.0.0",
     "@plylang/prelude": "2.0.0",
-    "@plylang/reactive": "1.0.0",
+    "@plylang/reactive": "1.0.1",
     "@plylang/refs": "1.0.0",
     "@plylang/strings": "1.0.0",
     "@plylang/task": "1.0.0",

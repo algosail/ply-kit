@@ -202,39 +202,39 @@
   defaultHead "Outer" headTitle applyHeadPatch clearHeadTitle applyHeadPatch "" rawHtml renderDocument
   "<title>" contains
 ] ??
-'' Builds a HeadPatch that replaces the document's <meta> tags.
+'' Builds a HeadPatch that replaces the document's `<meta>` tags.
 .headMetas ( ( Array ( Map Str Str ) ) -- HeadPatch ) [ Keep swap Replace Keep Keep Keep HeadPatch ] ::
-'' Builds a HeadPatch that replaces the document's <link> tags.
+'' Builds a HeadPatch that replaces the document's `<link>` tags.
 .headLinks ( ( Array ( Map Str Str ) ) -- HeadPatch ) [ [ Keep Keep ] dip Replace Keep Keep HeadPatch ] ::
-'' Builds a HeadPatch that sets the <html lang="..."> attribute.
+'' Builds a HeadPatch that sets the `<html lang="...">` attribute.
 .htmlLang ( Str -- HeadPatch ) [ [ Keep Keep Keep ] dip Replace Keep HeadPatch ] ::
 "french" < true > [
   defaultHead "fr" htmlLang applyHeadPatch "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument
   "lang=\"fr\"" contains
 ] ??
-'' Builds a HeadPatch that sets the <html dir="..."> attribute.
+'' Builds a HeadPatch that sets the `<html dir="...">` attribute.
 .htmlDir ( Str -- HeadPatch ) [ [ Keep Keep Keep Keep ] dip Replace HeadPatch ] ::
 "rightward" < true > [
   defaultHead "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument
   " dir=\"rtl\"" contains
 ] ??
 
-'' Builds a <meta name="..." content="..."> map.
+'' Builds a `<meta name="..." content="...">` map.
 .metaTag ( Str Str -- ( Map Str Str ) ) [
   [ emptyMap "name" rot insert "content" ] dip insert
 ] ::
 
-'' Builds a <meta property="..." content="..."> map.
+'' Builds a `<meta property="..." content="...">` map.
 .metaProp ( Str Str -- ( Map Str Str ) ) [
   [ emptyMap "property" rot insert "content" ] dip insert
 ] ::
 
-'' Builds a <link rel="..." href="..."> map.
+'' Builds a `<link rel="..." href="...">` map.
 .linkTag ( Str Str -- ( Map Str Str ) ) [
   [ emptyMap "rel" rot insert "href" ] dip insert
 ] ::
 
-'' Builds a <link rel="stylesheet" href="..."> map.
+'' Builds a `<link rel="stylesheet" href="...">` map.
 .stylesheet ( Str -- ( Map Str Str ) ) [
   "stylesheet" swap linkTag
 ] ::
