@@ -2,12 +2,12 @@
 '' Short-circuits redirects and errors automatically so route handlers read top-to-bottom.
 
 (
-  loadOk, loadRedirect, loadError,
+  loadOk, loadRedirect, loadError, loadNotFound, loadForbidden,
   orHttpError, orNotFound, requireFound,
-  thenLoad, mapLoad, withLoaded,
-  actOk, actReturn, actRedirect, actError,
+  thenLoad, mapLoad, withLoaded, withLoadEither,
+  actOk, actReturn, actRedirect, actError, actNotFound, actForbidden,
   actOrError, actOrNotFound, actRequireFound,
-  thenAct, mapAct, withAct, finishAct
+  thenAct, mapAct, withAct, withActEither, finishAct
 ) @
 
 "@plylang/prelude" ( map, of, chain, add, show, concat ) ~
@@ -30,6 +30,10 @@
 .loadRedirect ( Str -- ( Task ( LoadResult a ) ) ) [ redirectResult of ] ::
 '' Returns an error LoadResult Task with the given HTTP status code and message.
 .loadError ( Num Str -- ( Task ( LoadResult a ) ) ) [ errorResult of ] ::
+'' Returns a 404 Not Found LoadResult Task with the given message.
+.loadNotFound ( Str -- ( Task ( LoadResult a ) ) ) [ 404 swap loadError ] ::
+'' Returns a 403 Forbidden LoadResult Task with the given message.
+.loadForbidden ( Str -- ( Task ( LoadResult a ) ) ) [ 403 swap loadError ] ::
 
 .eitherToLoaded ( ( Either e a ) Num Str -- ( LoadResult a ) ) [
   Left _ _ -> [ drop ] dip2 errorResult,
@@ -98,6 +102,21 @@
   [ runWithLoaded ] cons cons thenLoad
 ] ::
 
+.liftLoadEither ( a ( a -- ( Task ( Either e b ) ) ) Num Str -- ( Task ( LoadResult b ) ) ) [
+  [ call ] dip2 orHttpError
+] ::
+
+'' Runs a fallible Task Either step, mapping Left to (status, message), and folds Right into the state.
+.withLoadEither (
+  ( Task ( LoadResult a ) )
+  ( a -- ( Task ( Either e b ) ) )
+  Num Str
+  ( a b -- c )
+  -- ( Task ( LoadResult c ) )
+) [
+  [ [ liftLoadEither ] cons cons cons ] dip withLoaded
+] ::
+
 ' --------------------------------------------------------------------------------------------------
 ' Method action pipeline: Task ( Either ActionResult a )
 
@@ -109,6 +128,10 @@
 .actRedirect ( Str -- ( Task ( Either ActionResult a ) ) ) [ redirect Respond actReturn ] ::
 '' Short-circuits a method-action pipeline with an HTTP error Response.
 .actError ( Num Str -- ( Task ( Either ActionResult a ) ) ) [ errorResponse Respond actReturn ] ::
+'' Short-circuits a method-action pipeline with a 404 Not Found Response.
+.actNotFound ( Str -- ( Task ( Either ActionResult a ) ) ) [ 404 swap actError ] ::
+'' Short-circuits a method-action pipeline with a 403 Forbidden Response.
+.actForbidden ( Str -- ( Task ( Either ActionResult a ) ) ) [ 403 swap actError ] ::
 
 .eitherToAct ( ( Either e a ) Num Str -- ( Either ActionResult a ) ) [
   Left _ _ -> [ drop ] dip2 errorResponse Respond Left,
@@ -173,6 +196,21 @@
   -- ( Task ( Either ActionResult c ) )
 ) [
   [ runWithAct ] cons cons thenAct
+] ::
+
+.liftActEither ( a ( a -- ( Task ( Either e b ) ) ) Num Str -- ( Task ( Either ActionResult b ) ) ) [
+  [ call ] dip2 actOrError
+] ::
+
+'' Runs a fallible Task Either step inside an action pipeline, mapping Left to (status, message), and folds Right into the state.
+.withActEither (
+  ( Task ( Either ActionResult a ) )
+  ( a -- ( Task ( Either e b ) ) )
+  Num Str
+  ( a b -- c )
+  -- ( Task ( Either ActionResult c ) )
+) [
+  [ [ liftActEither ] cons cons cons ] dip withAct
 ] ::
 
 .unwrapAction ( ( Either ActionResult ActionResult ) -- ActionResult ) [

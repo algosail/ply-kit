@@ -1,0 +1,46 @@
+'' Form, query-string, and route parameter extraction helpers.
+
+( FormMap, firstField, trimmedField, hasField, queryField, paramAt ) @
+
+"@plylang/prelude" ( equal, not ) ~
+"@plylang/maybe" ( fromMaybe ) ~
+"@plylang/map" ( Map, emptyMap, insert, lookup ) ~
+"@plylang/strings" ( trim ) ~
+"Http/Request" ( Request, requestOf, queryOf ) ~
+"Http/Context" ( Context, paramOr ) ~
+
+'' Map of decoded URL-encoded form fields (first value per key).
+.FormMap ( Map Str Str ) -
+
+'' Looks up a form field by name, returning "" when absent.
+.firstField ( FormMap Str -- Str ) [
+  lookup "" fromMaybe
+] ::
+"firstFieldPresent" < "ada" > [ emptyMap "user" "ada" insert "user" firstField ] ??
+"firstFieldMissing" < "" > [ emptyMap "user" firstField ] ??
+
+'' Looks up a form field and trims leading and trailing whitespace.
+.trimmedField ( FormMap Str -- Str ) [
+  firstField trim
+] ::
+"trimmedFieldTrims" < "ada" > [ emptyMap "user" "  ada \n" insert "user" trimmedField ] ??
+
+'' Returns true when a form field is present and non-empty.
+.hasField ( FormMap Str -- Bool ) [
+  firstField "" equal not
+] ::
+"hasFieldCheck" < true > [ emptyMap "agree" "1" insert "agree" hasField ] ??
+"hasFieldEmpty" < false > [ emptyMap "agree" "" insert "agree" hasField ] ??
+
+'' Looks up a URL query parameter on a Request, returning "" when absent.
+.queryField ( Request Str -- Str ) [
+  [ queryOf ] dip lookup "" fromMaybe
+] ::
+"queryFieldReads" < "ja" > [
+  "GET" "https://kit.local/?lang=ja" emptyMap "" requestOf "lang" queryField
+] ??
+
+'' Looks up a matched route path parameter on a Context, returning "" when absent.
+.paramAt ( ( Context s ) Str -- Str ) [
+  "" paramOr
+] ::

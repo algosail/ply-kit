@@ -11,11 +11,13 @@
   withStatus, withHeader, withCookie, vary, statusOf, responseHeader, bodyOf
 ) @
 "Http/Request" (
-  Request, Bindings,
+  Request, Bindings, bindingStr, hasBinding,
   methodOf, urlOf, pathOf, queryOf, requestHeaders, requestHeader, requestCookies,
   clientOf, bindingsOf, readText, readJson
 ) @
+"Http/Form" @
 "Http/Context" @
+"Auth/Password" @
 "Route/Pattern" ( href, safeLocalPath, encodeUri ) @
 "Route/LoadResult" @
 "Route/Flow" @
@@ -31,6 +33,7 @@
 "Middleware/Csp" @
 "Middleware/Csrf" @
 "Html/Document" @
+"Html/Style" @
 "Html/Island" @
 "Html/Fragment" ( fragment, swapTarget, appendTo, prependTo ) @
 "Live" (

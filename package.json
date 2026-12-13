@@ -1,6 +1,6 @@
 {
   "name": "@plylang/kit",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "license": "MIT",
   "description": "Services and pages the server draws.",
   "type": "module",
@@ -31,7 +31,7 @@
     "@plylang/arrays": "1.0.0",
     "@plylang/css": "1.0.0",
     "@plylang/dom": "1.0.1",
-    "@plylang/effect": "1.0.0",
+    "@plylang/effect": "1.1.0",
     "@plylang/either": "1.0.0",
     "@plylang/map": "1.0.0",
     "@plylang/maybe": "1.0.0",
@@ -53,6 +53,10 @@
     },
     "./KitLive": {
       "import": "./foreign/Live/KitLive.js"
+    },
+    "./Auth/Password": {
+      "ply": "./dist/Auth/Password.d.ply",
+      "import": "./dist/Auth/Password.js"
     },
     "./Client/Fetch": {
       "ply": "./dist/Client/Fetch.d.ply",
@@ -78,6 +82,10 @@
       "ply": "./dist/Html/Island.d.ply",
       "import": "./dist/Html/Island.js"
     },
+    "./Html/Style": {
+      "ply": "./dist/Html/Style.d.ply",
+      "import": "./dist/Html/Style.js"
+    },
     "./Http/Context": {
       "ply": "./dist/Http/Context.d.ply",
       "import": "./dist/Http/Context.js"
@@ -85,6 +93,10 @@
     "./Http/Cookie": {
       "ply": "./dist/Http/Cookie.d.ply",
       "import": "./dist/Http/Cookie.js"
+    },
+    "./Http/Form": {
+      "ply": "./dist/Http/Form.d.ply",
+      "import": "./dist/Http/Form.js"
     },
     "./Http/Json": {
       "ply": "./dist/Http/Json.d.ply",

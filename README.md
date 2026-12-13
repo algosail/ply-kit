@@ -8,14 +8,17 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Live](#plylangkitlive)
 - [Middleware](#plylangkitmiddleware)
 - [Route](#plylangkitroute)
+- [Auth/Password](#plylangkitauthpassword)
 - [Client/Fetch](#plylangkitclientfetch)
 - [Host/Node](#plylangkithostnode)
 - [Host/Worker](#plylangkithostworker)
 - [Html/Document](#plylangkithtmldocument)
 - [Html/Fragment](#plylangkithtmlfragment)
 - [Html/Island](#plylangkithtmlisland)
+- [Html/Style](#plylangkithtmlstyle)
 - [Http/Context](#plylangkithttpcontext)
 - [Http/Cookie](#plylangkithttpcookie)
+- [Http/Form](#plylangkithttpform)
 - [Http/Json](#plylangkithttpjson)
 - [Http/Request](#plylangkithttprequest)
 - [Http/Response](#plylangkithttpresponse)
@@ -34,26 +37,29 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 
 ### Re-exports
 
-- [Http/Json](#plylangkithttpjson): `Json`, `jsonFromStr`, `strFromJson`, `emptyJson`, `strJson`, `numJson`, `boolJson`, `nullJson`, `arrayJson`, `arrayOfJson`, `entriesOfJson`, `atJson`, `strOfJson`, `numOfJson`, `boolOfJson`, `isNullJson`, `insertJson`, `putStr`, `putNum`, `putBool`, `strAt`, `numAt`, `boolAt`
-- [Http/Cookie](#plylangkithttpcookie): `SameSite`, `SameSiteLax`, `SameSiteStrict`, `SameSiteNone`, `Cookie`, `cookie`, `withMaxAge`, `withCookiePath`, `allowJsCookie`, `allowHttpCookie`, `withSameSite`, `expireCookie`, `serializeCookie`, `signValue`, `verifyValue`, `signedCookie`, `verifySignedCookie`
+- [Http/Json](#plylangkithttpjson): `Json`, `jsonFromStr`, `strFromJson`, `emptyJson`, `strJson`, `numJson`, `boolJson`, `nullJson`, `arrayJson`, `arrayOfJson`, `entriesOfJson`, `atJson`, `strOfJson`, `numOfJson`, `boolOfJson`, `isNullJson`, `insertJson`, `putStr`, `putNum`, `putBool`, `strAt`, `maybeStrAt`, `numAt`, `boolAt`, `boolNumAt`
+- [Http/Cookie](#plylangkithttpcookie): `SameSite`, `SameSiteLax`, `SameSiteStrict`, `SameSiteNone`, `Cookie`, `cookie`, `withMaxAge`, `withCookiePath`, `allowJsCookie`, `allowHttpCookie`, `withSameSite`, `expireCookie`, `clearCookie`, `isHttps`, `serializeCookie`, `signValue`, `verifyValue`, `signedCookie`, `verifySignedCookie`, `issueSignedCookie`, `readSignedCookie`
 - [Http/Response](#plylangkithttpresponse): `Bytes`, `Response`, `body`, `bodyBytes`, `json`, `text`, `html`, `noContent`, `redirect`, `redirectTo`, `errorResponse`, `withStatus`, `withHeader`, `withCookie`, `vary`, `statusOf`, `responseHeader`, `bodyOf`
-- [Http/Request](#plylangkithttprequest): `Request`, `Bindings`, `methodOf`, `urlOf`, `pathOf`, `queryOf`, `requestHeaders`, `requestHeader`, `requestCookies`, `clientOf`, `bindingsOf`, `readText`, `readJson`
+- [Http/Request](#plylangkithttprequest): `Request`, `Bindings`, `bindingStr`, `hasBinding`, `methodOf`, `urlOf`, `pathOf`, `queryOf`, `requestHeaders`, `requestHeader`, `requestCookies`, `clientOf`, `bindingsOf`, `readText`, `readJson`
+- [Http/Form](#plylangkithttpform): `FormMap`, `firstField`, `trimmedField`, `hasField`, `queryField`, `paramAt`
 - [Http/Context](#plylangkithttpcontext): `Context`, `contextOf`, `param`, `paramOr`, `queryParam`, `queryOr`, `reqHeader`, `reqCookie`, `readForm`, `readBodyJson`, `readBodyText`
+- [Auth/Password](#plylangkitauthpassword): `PasswordHash`, `dummyHash`, `hashPassword`, `verifyPassword`
 - [Route/Pattern](#plylangkitroutepattern): `href`, `safeLocalPath`, `encodeUri`
 - [Route/LoadResult](#plylangkitrouteloadresult): `LoadResult`, `LoadOk`, `LoadRedirect`, `LoadError`, `okResult`, `statusResult`, `redirectResult`, `redirectStatusResult`, `errorResult`
-- [Route/Flow](#plylangkitrouteflow): `loadOk`, `loadRedirect`, `loadError`, `orHttpError`, `orNotFound`, `requireFound`, `thenLoad`, `mapLoad`, `withLoaded`, `actOk`, `actReturn`, `actRedirect`, `actError`, `actOrError`, `actOrNotFound`, `actRequireFound`, `thenAct`, `mapAct`, `withAct`, `finishAct`
+- [Route/Flow](#plylangkitrouteflow): `loadOk`, `loadRedirect`, `loadError`, `loadNotFound`, `loadForbidden`, `orHttpError`, `orNotFound`, `requireFound`, `thenLoad`, `mapLoad`, `withLoaded`, `withLoadEither`, `actOk`, `actReturn`, `actRedirect`, `actError`, `actNotFound`, `actForbidden`, `actOrError`, `actOrNotFound`, `actRequireFound`, `thenAct`, `mapAct`, `withAct`, `withActEither`, `finishAct`
 - [Route](#plylangkitroute): `Route`, `Layout`, `PageView`, `LayoutView`, `ActionResult`, `Respond`, `Render`, `renderView`, `renderPage`, `renderResult`, `methodHandler`, `page`, `pageWith`, `pageFull`, `endpoint`, `onMethod`, `onGet`, `onPost`, `onPut`, `onPatch`, `onDelete`, `withHead`, `layout`, `layoutWith`, `staticRoute`, `paths`
 - [Route/App](#plylangkitrouteapp): `App`, `EarlyHandler`, `application`, `applicationWith`, `withMiddleware`, `withError`, `withAppHead`, `withEarlyHandlers`
 - [Middleware](#plylangkitmiddleware): `Middleware`, `before`, `after`, `around`, `shortCircuit`, `whenContext`, `forRoute`, `composeMiddleware`, `cors`, `trailingSlash`, `etag`
 - [Middleware/Csp](#plylangkitmiddlewarecsp): `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
 - [Middleware/Csrf](#plylangkitmiddlewarecsrf): `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfMiddleware`, `csrfWith`, `csrfToken`, `csrfField`
 - [Html/Document](#plylangkithtmldocument): `escapeText`, `renderDocument`, `Head`, `HeadPatch`, `FieldUpdate`, `Keep`, `Replace`, `defaultHead`, `applyHeadPatch`, `emptyPatch`, `mergePatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `headLinks`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
+- [Html/Style](#plylangkithtmlstyle): `classed`, `bindCssClass`
 - [Html/Island](#plylangkithtmlisland): `island`
 - [Html/Fragment](#plylangkithtmlfragment): `fragment`, `swapTarget`, `appendTo`, `prependTo`
 - [Live](#plylangkitlive): `LiveEvent`, `liveEvent`, `withEventType`, `withEventId`, `withRetry`, `liveRoute`, `broadcast`, `invalidateFragment`
 - [Live/Sse](#plylangkitlivesse): `SseChannel`, `sseChannel`, `withHeartbeat`, `withReplay`, `sseRoute`, `publishSse`, `sendInvalidate`
 - [Static/Manifest](#plylangkitstaticmanifest): `StaticManifest`, `emptyManifest`, `withAssetPrefix`, `withPrerenderedPages`, `PrerenderResult`, `prerender`, `withPrerendered`
-- [Static/Feed](#plylangkitstaticfeed): `robotsTxt`, `robotsSitemap`, `sitemapXml`, `robots`, `robotsWith`, `sitemap`, `FeedItem`, `feedItem`, `feedItemId`, `feedItemPublished`, `feedItemSummary`, `feedItemAuthor`, `Feed`, `feedOf`, `feedDescription`, `feedLanguage`, `feedAt`, `feed`
+- [Static/Feed](#plylangkitstaticfeed): `robotsTxt`, `robotsSitemap`, `sitemapXml`, `robots`, `robotsWith`, `sitemap`, `FeedItem`, `feedItem`, `feedItemId`, `feedItemPublished`, `feedItemSummary`, `feedItemAuthor`, `Feed`, `feedOf`, `feedDescription`, `feedLanguage`, `feedAt`, `feedXml`, `feedResponse`, `feed`
 
 ---
 
@@ -299,6 +305,37 @@ Returns the route's string identifier (its pattern string).
 #### `.routePattern ( ( Route s ) -- Pattern ) ::`
 
 Returns the route's compiled Pattern.
+
+---
+
+## @plylang/kit/Auth/Password
+
+PBKDF2-SHA-256 password hashing and constant-time verification using Web Crypto.
+Runs identically on Node.js and Cloudflare Workers.
+
+### Types
+
+#### `.PasswordHash ( PasswordHash .salt Str .hash Str .rounds Num ) ;`
+
+Stored PBKDF2-SHA-256 password digest: base64url salt, base64url hash, and iteration count.
+
+### Words
+
+#### `.dummyHash ( -- PasswordHash ) ::`
+
+Returns a fixed dummy PasswordHash for constant-time login checks when a user does not exist.
+
+```ply
+dummyHash rounds>> 0 gt  ' => true
+```
+
+#### `.hashPassword ( Str -- ( Task ( Either Str PasswordHash ) ) ) ::`
+
+Hashes a plaintext password with a fresh 16-byte random salt (PBKDF2-SHA-256, 40000 rounds).
+
+#### `.verifyPassword ( Str PasswordHash -- ( Task ( Either Str Bool ) ) ) ::`
+
+Verifies a plaintext password against a stored PasswordHash in constant time.
 
 ---
 
@@ -640,6 +677,22 @@ data-props is written first. data-island keeps the module path.
 
 ---
 
+## @plylang/kit/Html/Style
+
+Bridge helpers connecting @plylang/css classes with @plylang/dom elements and reactive Views.
+
+### Words
+
+#### `.classed ( a. HasAttr a => a Class -- a ) ::`
+
+Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute.
+
+#### `.bindCssClass ( ( Behavior s ) ( View a ) ( s -- Bool ) Class -- ( Behavior s ) ( View a ) ) ::`
+
+Reactively toggles a @plylang/css Class on a @plylang/dom View whenever the predicate changes.
+
+---
+
 ## @plylang/kit/Http/Context
 
 One request, after the route has claimed it. state is the typed application state.
@@ -745,6 +798,23 @@ Sets the SameSite policy on a Cookie.
 
 Creates a cookie with an empty value and Max-Age=0 to delete it in the browser.
 
+#### `.isHttps ( Str -- Bool ) ::`
+
+Returns true when a URL string starts with "https:".
+
+```ply
+"https://kruzhok.cc/" isHttps     ' => true
+"http://localhost:8787/" isHttps  ' => false
+```
+
+#### `.clearCookie ( Str Bool -- Cookie ) ::`
+
+Creates an expired cookie for the given name, clearing the Secure flag when secure is false.
+
+```ply
+"sid" false clearCookie serializeCookie "Secure" contains  ' => false
+```
+
 #### `.signValue ( Str Str -- Str ) ::`
 
 HMAC-SHA-256. The value and the signature sit in one string, separated by a dot.
@@ -770,9 +840,78 @@ The same cookie, with the value signed by this secret.
 
 The cookie of this name, synchronously verified with this secret.
 
+#### `.issueSignedCookie ( Str Str Str Num Bool -- Cookie ) ::`
+
+Builds a signed HttpOnly cookie: ( name value secret maxAgeSeconds secure -- Cookie ).
+
+```ply
+"sid" "u1" "sec" 3600 true issueSignedCookie serializeCookie "Max-Age=3600" contains  ' => true
+```
+
+#### `.readSignedCookie ( Request Str Str -- ( Maybe Str ) ) ::`
+
+Reads and verifies a signed cookie, returning Nothing when the secret is empty.
+
+```ply
+"GET" "https://kit.local/" emptyMap "cookie" "sid=u1.bad" insert "" requestOf "sid" "" readSignedCookie "" fromMaybe  ' => ""
+"sid" "u1" "sec" 3600 true issueSignedCookie value>> "sid=" swap concat emptyMap "cookie" rot insert "GET" "https://kit.local/" rot "" requestOf "sid" "sec" readSignedCookie "" fromMaybe  ' => "u1"
+```
+
 #### `.serializeCookie ( Cookie -- Str ) ::`
 
 Serializes a Cookie into a Set-Cookie header value string.
+
+---
+
+## @plylang/kit/Http/Form
+
+Form, query-string, and route parameter extraction helpers.
+
+### Types
+
+#### `.FormMap ( ( Map Str Str ) ) -`
+
+Map of decoded URL-encoded form fields (first value per key).
+
+### Words
+
+#### `.firstField ( FormMap Str -- Str ) ::`
+
+Looks up a form field by name, returning "" when absent.
+
+```ply
+emptyMap "user" "ada" insert "user" firstField  ' => "ada"
+emptyMap "user" firstField                      ' => ""
+```
+
+#### `.trimmedField ( FormMap Str -- Str ) ::`
+
+Looks up a form field and trims leading and trailing whitespace.
+
+```ply
+emptyMap "user" "  ada \n" insert "user" trimmedField  ' => "ada"
+```
+
+#### `.hasField ( FormMap Str -- Bool ) ::`
+
+Returns true when a form field is present and non-empty.
+
+```ply
+emptyMap "agree" "1" insert "agree" hasField  ' => true
+emptyMap "agree" "" insert "agree" hasField   ' => false
+```
+
+#### `.queryField ( Request Str -- Str ) ::`
+
+Looks up a URL query parameter on a Request, returning "" when absent.
+
+```ply
+"GET" "https://kit.local/?lang=ja" emptyMap "" requestOf "lang" queryField  ' => "ja"
+```
+
+#### `.paramAt ( ( Context s ) Str -- Str ) ::`
+
+Looks up a matched route path parameter on a Context, returning "" when absent.
 
 ---
 
@@ -868,6 +1007,19 @@ Sets a boolean property on a JSON object.
 
 Reads a string property from a JSON object, defaulting to "".
 
+```ply
+emptyJson "name" "ada" putStr "name" strAt  ' => "ada"
+```
+
+#### `.maybeStrAt ( Json Str -- ( Maybe Str ) ) ::`
+
+Reads a non-empty string property from a JSON object, returning Nothing if absent, null, or "".
+
+```ply
+emptyJson "bio" "" putStr "bio" maybeStrAt "" fromMaybe  ' => ""
+emptyJson "bio" "hi" putStr "bio" maybeStrAt "" fromMaybe  ' => "hi"
+```
+
 #### `.numAt ( Json Str -- Num ) ::`
 
 Reads a numeric property from a JSON object, defaulting to 0.
@@ -875,6 +1027,15 @@ Reads a numeric property from a JSON object, defaulting to 0.
 #### `.boolAt ( Json Str -- Bool ) ::`
 
 Reads a boolean property from a JSON object, defaulting to false.
+
+#### `.boolNumAt ( Json Str -- Bool ) ::`
+
+Reads a SQLite-style numeric boolean (0 = false, non-zero = true) from a JSON object.
+
+```ply
+emptyJson "private" 1 putNum "private" boolNumAt  ' => true
+emptyJson "private" 0 putNum "private" boolNumAt  ' => false
+```
 
 ---
 
@@ -897,6 +1058,22 @@ Incoming HTTP request with method, URL, lowercase headers, lazy body task, clien
 #### `.emptyBindings ( -- Bindings ) **`
 
 Returns an empty platform Bindings map.
+
+#### `.bindingStr ( Bindings Str -- Str ) **`
+
+Reads a string binding (such as a secret or env var) from Bindings, returning "" if absent.
+
+```ply
+emptyBindings "SESSION_SECRET" bindingStr  ' => ""
+```
+
+#### `.hasBinding ( Bindings Str -- Bool ) **`
+
+Returns true when a non-null binding with the given name exists in Bindings.
+
+```ply
+emptyBindings "DB" hasBinding  ' => false
+```
 
 #### `.requestOf ( Str Str ( Map Str Str ) Str -- Request ) ::`
 
@@ -1376,6 +1553,14 @@ Returns a 303 redirect LoadResult Task for the given location.
 
 Returns an error LoadResult Task with the given HTTP status code and message.
 
+#### `.loadNotFound ( Str -- ( Task ( LoadResult a ) ) ) ::`
+
+Returns a 404 Not Found LoadResult Task with the given message.
+
+#### `.loadForbidden ( Str -- ( Task ( LoadResult a ) ) ) ::`
+
+Returns a 403 Forbidden LoadResult Task with the given message.
+
 #### `.orHttpError ( ( Task ( Either e a ) ) Num Str -- ( Task ( LoadResult a ) ) ) ::`
 
 Converts a Task Either into a LoadResult Task, mapping Left to an HTTP error status and message.
@@ -1400,6 +1585,10 @@ Maps a pure transformation over the loaded value of a LoadResult Task.
 
 Runs a loaded step on the current pipeline value and folds its result into the next state.
 
+#### `.withLoadEither ( ( Task ( LoadResult a ) ) ( a -- ( Task ( Either e b ) ) ) Num Str ( a b -- c ) -- ( Task ( LoadResult c ) ) ) ::`
+
+Runs a fallible Task Either step, mapping Left to (status, message), and folds Right into the state.
+
 #### `.actOk ( a -- ( Task ( Either ActionResult a ) ) ) ::`
 
 Lifts a value into a continuing method-action pipeline Task (Right).
@@ -1415,6 +1604,14 @@ Short-circuits a method-action pipeline with a 303 redirect Response.
 #### `.actError ( Num Str -- ( Task ( Either ActionResult a ) ) ) ::`
 
 Short-circuits a method-action pipeline with an HTTP error Response.
+
+#### `.actNotFound ( Str -- ( Task ( Either ActionResult a ) ) ) ::`
+
+Short-circuits a method-action pipeline with a 404 Not Found Response.
+
+#### `.actForbidden ( Str -- ( Task ( Either ActionResult a ) ) ) ::`
+
+Short-circuits a method-action pipeline with a 403 Forbidden Response.
 
 #### `.actOrError ( ( Task ( Either e a ) ) Num Str -- ( Task ( Either ActionResult a ) ) ) ::`
 
@@ -1439,6 +1636,10 @@ Maps a pure transformation over the continuing value of an action pipeline.
 #### `.withAct ( ( Task ( Either ActionResult a ) ) ( a -- ( Task ( Either ActionResult b ) ) ) ( a b -- c ) -- ( Task ( Either ActionResult c ) ) ) ::`
 
 Runs an action step on the current pipeline value and folds its result into the next state.
+
+#### `.withActEither ( ( Task ( Either ActionResult a ) ) ( a -- ( Task ( Either e b ) ) ) Num Str ( a b -- c ) -- ( Task ( Either ActionResult c ) ) ) ::`
+
+Runs a fallible Task Either step inside an action pipeline, mapping Left to (status, message), and folds Right into the state.
 
 #### `.finishAct ( ( Task ( Either ActionResult ActionResult ) ) -- ( Task ActionResult ) ) ::`
 
@@ -1623,6 +1824,18 @@ Sets the channel language code on a Feed.
 #### `.feedAt ( Feed Str -- Feed ) ::`
 
 Sets the route path where the Feed is served.
+
+#### `.feedXml ( ( Array FeedItem ) Feed -- Str ) ::`
+
+Renders an RSS 2.0 XML document string for the given items and Feed metadata.
+
+```ply
+< "Hello" "/hello" feedItem > "https://example.com" "Notes" feedOf feedXml "<title>Notes</title>" contains  ' => true
+```
+
+#### `.feedResponse ( ( Array FeedItem ) Feed -- Response ) ::`
+
+Renders an RSS 2.0 HTTP Response with content-type application/rss+xml; charset=utf-8.
 
 #### `.feed ( Feed ( ( Context s ) -- ( Task ( Array FeedItem ) ) ) -- ( Route s ) ) ::`
 

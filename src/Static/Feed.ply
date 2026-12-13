@@ -3,7 +3,8 @@
 (
   robotsTxt, robotsSitemap, sitemapXml, robots, robotsWith, sitemap,
   FeedItem, feedItem, feedItemId, feedItemPublished, feedItemSummary, feedItemAuthor,
-  Feed, feedOf, feedDescription, feedLanguage, feedAt, feed
+  Feed, feedOf, feedDescription, feedLanguage, feedAt,
+  feedXml, feedResponse, feed
 ) @
 
 "@plylang/prelude" ( concat, map, fold, of ) ~
@@ -161,7 +162,8 @@
   "<atom:link href=\"" swap concat "\" rel=\"self\" type=\"application/rss+xml\"/>" concat
 ] ::
 
-.channelXml ( ( Array FeedItem ) Feed -- Str ) [
+'' Renders an RSS 2.0 XML document string for the given items and Feed metadata.
+.feedXml ( ( Array FeedItem ) Feed -- Str ) [
   "<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\"><channel>"
   over title>> "title" swap xmlTag concat
   over origin>> "link" swap xmlTag concat
@@ -171,9 +173,19 @@
   [ origin>> swap itemsXml ] dip swap concat
   "</channel></rss>" concat
 ] ::
+"feedXmlHasChannel" < true > [
+  < "Hello" "/hello" feedItem >
+  "https://example.com" "Notes" feedOf
+  feedXml "<title>Notes</title>" contains
+] ??
+
+'' Renders an RSS 2.0 HTTP Response with content-type application/rss+xml; charset=utf-8.
+.feedResponse ( ( Array FeedItem ) Feed -- Response ) [
+  feedXml "application/rss+xml; charset=utf-8" swap body
+] ::
 
 .feedBody ( ( Array FeedItem ) Feed -- Response ) [
-  channelXml "application/xml; charset=utf-8" swap body
+  feedXml "application/xml; charset=utf-8" swap body
 ] ::
 
 .feedGet ( ( Context s ) Feed ( ( Context s ) -- ( Task ( Array FeedItem ) ) ) -- ( Task ActionResult ) ) [

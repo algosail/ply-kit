@@ -3,17 +3,18 @@
 (
   SameSite, SameSiteLax, SameSiteStrict, SameSiteNone,
   Cookie, cookie, withMaxAge, withCookiePath, allowJsCookie, allowHttpCookie, withSameSite,
-  expireCookie, serializeCookie,
-  signValue, verifyValue, signedCookie, verifySignedCookie
+  expireCookie, clearCookie, isHttps, serializeCookie,
+  signValue, verifyValue, signedCookie, verifySignedCookie,
+  issueSignedCookie, readSignedCookie
 ) @
 
-"@plylang/prelude" ( concat, lt, dec, show, map, size ) ~
+"@plylang/prelude" ( equal, concat, lt, dec, show, map, size ) ~
 "@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
 "@plylang/arrays" ( take, last ) ~
-"@plylang/strings" ( split, joinWith, contains ) ~
-"@plylang/map" ( lookup ) ~
+"@plylang/strings" ( split, joinWith, contains, startsWith ) ~
+"@plylang/map" ( emptyMap, insert, lookup ) ~
 "Http/Crypto" ( hmacSha256, timingEqual ) ~
-"Http/Request" ( Request, requestCookies ) ~
+"Http/Request" ( Request, requestOf, requestCookies ) ~
 
 '' SameSite attribute for an HTTP Set-Cookie header.
 .SameSite (
@@ -58,6 +59,18 @@
 ] ??
 '' Creates a cookie with an empty value and Max-Age=0 to delete it in the browser.
 .expireCookie ( Str -- Cookie ) [ "" cookie 0 withMaxAge ] ::
+
+'' Returns true when a URL string starts with "https:".
+.isHttps ( Str -- Bool ) [ "https:" startsWith ] ::
+"isHttpsTrue" < true > [ "https://kruzhok.cc/" isHttps ] ??
+"isHttpsFalse" < false > [ "http://localhost:8787/" isHttps ] ??
+
+'' Creates an expired cookie for the given name, clearing the Secure flag when secure is false.
+.clearCookie ( Str Bool -- Cookie ) [
+  [ expireCookie ] dip
+  [ ] [ allowHttpCookie ] if
+] ::
+"clearCookieHttp" < false > [ "sid" false clearCookie serializeCookie "Secure" contains ] ??
 
 .maxAgeText ( Num -- Str ) [ show "; Max-Age=" swap concat ] ::
 
@@ -117,6 +130,35 @@
 .verifySignedCookie ( Request Str Str -- ( Maybe Str ) ) [
   unrot swap requestCookies swap lookup openedCookie
 ] ::
+
+'' Builds a signed HttpOnly cookie: ( name value secret maxAgeSeconds secure -- Cookie ).
+.issueSignedCookie ( Str Str Str Num Bool -- Cookie ) [
+  [ [ [ cookie ] dip swap ] dip withMaxAge ] dip
+  [ ] [ allowHttpCookie ] if
+  swap signedCookie
+] ::
+"issueSignedCookieSecure" < true > [
+  "sid" "u1" "sec" 3600 true issueSignedCookie serializeCookie "Max-Age=3600" contains
+] ??
+
+'' Reads and verifies a signed cookie, returning Nothing when the secret is empty.
+.readSignedCookie ( Request Str Str -- ( Maybe Str ) ) [
+  dup "" equal
+  [ drop2 drop Nothing ]
+  [ verifySignedCookie ]
+  if
+] ::
+"readSignedCookieEmptySecret" < "" > [
+  "GET" "https://kit.local/" emptyMap "cookie" "sid=u1.bad" insert "" requestOf
+  "sid" "" readSignedCookie "" fromMaybe
+] ??
+"readSignedCookieRoundTrip" < "u1" > [
+  "sid" "u1" "sec" 3600 true issueSignedCookie value>>
+  "sid=" swap concat
+  emptyMap "cookie" rot insert
+  "GET" "https://kit.local/" rot "" requestOf
+  "sid" "sec" readSignedCookie "" fromMaybe
+] ??
 
 '' Serializes a Cookie into a Set-Cookie header value string.
 .serializeCookie ( Cookie -- Str ) [

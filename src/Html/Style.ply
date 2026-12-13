@@ -1,0 +1,19 @@
+'' Bridge helpers connecting @plylang/css classes with @plylang/dom elements and reactive Views.
+
+( classed, bindCssClass ) @
+
+"@plylang/css" ( Class, className ) ~
+"@plylang/reactive" ( Behavior ) ~
+"@plylang/dom" ( HasAttr ) ~
+"@plylang/dom/Html" ( attr ) ~
+"@plylang/dom/View" ( View, bindClass ) ~
+
+'' Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute.
+.classed ( a. HasAttr a => a Class -- a ) [
+  className "class" swap attr
+] ::
+
+'' Reactively toggles a @plylang/css Class on a @plylang/dom View whenever the predicate changes.
+.bindCssClass ( ( Behavior s ) ( View a ) ( s -- Bool ) Class -- ( Behavior s ) ( View a ) ) [
+  className bindClass
+] ::

@@ -5,7 +5,9 @@ import { page, onMethod, Respond } from "../dist/Route.js"
 import { application, withMiddleware } from "../dist/Route/App.js"
 import { text } from "../dist/Http/Response.js"
 import { cookie, signedCookie, verifySignedCookie } from "../dist/Http/Cookie.js"
-import { requestOf } from "../dist/Http/Request.js"
+import { requestOf, bindingStr, hasBinding } from "../dist/Http/Request.js"
+import { dummyHash, hashPassword, verifyPassword } from "../dist/Auth/Password.js"
+import { wait } from "../foreign/Host/Node.js"
 import { csp, defaultCsp, allowStyle, reportOnly, setDirective } from "../dist/Middleware/Csp.js"
 import {
   csrfMiddleware,
@@ -209,5 +211,31 @@ describe("cookies, CSRF, and CSP", () => {
       if (previousMap === undefined) delete globalThis.__kitMap
       else globalThis.__kitMap = previousMap
     }
+  })
+
+  it("hashes and verifies PBKDF2 passwords and reads platform bindings", async () => {
+    const hashed = await wait(hashPassword("correct-horse-battery"))
+    assert.equal(hashed.$$tag, "Right")
+    assert.equal(hashed.value.rounds, 40000)
+    assert.ok(hashed.value.salt.length > 0)
+    assert.ok(hashed.value.hash.length > 0)
+
+    const good = await wait(verifyPassword("correct-horse-battery", hashed.value))
+    assert.equal(good.$$tag, "Right")
+    assert.equal(good.value, true)
+
+    const bad = await wait(verifyPassword("wrong-password", hashed.value))
+    assert.equal(bad.$$tag, "Right")
+    assert.equal(bad.value, false)
+
+    const dummy = await wait(verifyPassword("anything", dummyHash()))
+    assert.equal(dummy.$$tag, "Right")
+    assert.equal(dummy.value, false)
+
+    const env = { SESSION_SECRET: "top-secret", DB: {} }
+    assert.equal(bindingStr(env, "SESSION_SECRET"), "top-secret")
+    assert.equal(bindingStr(env, "MISSING"), "")
+    assert.equal(hasBinding(env, "DB"), true)
+    assert.equal(hasBinding(env, "MISSING"), false)
   })
 })
