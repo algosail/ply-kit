@@ -43,7 +43,8 @@
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
-    "@plylang/plylang": "^2.0.6"
+    "@plylang/plylang": "^2.0.6",
+    "happy-dom": "^15.11.7"
   },
   "exports": {
     ".": {
