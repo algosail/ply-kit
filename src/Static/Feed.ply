@@ -1,0 +1,202 @@
+'' A robots.txt file, a sitemap, and an RSS 2.0 feed, as ordinary routes.
+
+(
+  robotsTxt, robotsSitemap, sitemapXml, robots, robotsWith, sitemap,
+  FeedItem, feedItem, feedItemId, feedItemPublished, feedItemSummary, feedItemAuthor,
+  Feed, feedOf, feedDescription, feedLanguage, feedAt, feed
+) @
+
+"@plylang/prelude" ( concat, map, fold, of ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
+"@plylang/strings" ( startsWith, stripSuffix, contains ) ~
+"@plylang/task" ( Task ) ~
+"Http/Context" ( Context ) ~
+"Http/Response" ( Response, text, body ) ~
+"Route" ( Route, methodHandler, endpoint, staticRoute, ActionResult, Respond ) ~
+"Html/Document" ( escapeText ) ~
+
+'' Default permissive robots.txt body allowing all user agents on /.
+.robotsTxt ( -- Str ) [ "User-agent: *\nAllow: /\n" ] ::
+
+'' Builds a robots.txt body advertising the given sitemap URL.
+.robotsSitemap ( Str -- Str ) [
+  "Sitemap: " swap concat "\n" concat robotsTxt swap concat
+] ::
+
+.rootOrigin ( Str -- Str ) [
+  dup "/" stripSuffix swap fromMaybe
+] ::
+
+.sitemapRow ( Str Str -- Str ) [
+  swap concat escapeText "<url><loc>" swap concat "</loc></url>" concat
+] ::
+
+.sitemapBody ( Str ( Array Str ) -- Str ) [
+  swap [ sitemapRow ] cons map "" [ concat ] fold
+] ::
+
+'' Renders an XML sitemap document for an origin and list of relative paths.
+.sitemapXml ( Str ( Array Str ) -- Str ) [
+  sitemapBody
+  "<?xml version=\"1.0\" encoding=\"utf-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">" swap concat
+  "</urlset>" concat
+] ::
+
+'' The signature picks Task, so of is that instance.
+.futureReply ( ( Context s ) Response -- ( Task ActionResult ) ) [ nip Respond of ] ::
+
+.fixedReply ( Response -- ( ( Context s ) -- ( Task ActionResult ) ) ) [
+  [ futureReply ] cons
+] ::
+
+'' Static route serving default robots.txt at /robots.txt.
+.robots ( -- ( Route s ) ) [
+  "/robots.txt" "GET" robotsTxt text fixedReply methodHandler endpoint staticRoute
+] ::
+
+'' Serves /robots.txt advertising <origin>/sitemap.xml.
+.robotsWith ( Str -- ( Route s ) ) [
+  rootOrigin "/sitemap.xml" concat robotsSitemap text fixedReply
+  "GET" swap methodHandler "/robots.txt" swap endpoint staticRoute
+] ::
+
+'' Static route serving an XML sitemap at /sitemap.xml for an origin and list of paths.
+.sitemap ( Str ( Array Str ) -- ( Route s ) ) [
+  sitemapXml "application/xml; charset=utf-8" swap body fixedReply
+  "GET" swap methodHandler "/sitemap.xml" swap endpoint staticRoute
+] ::
+
+'' Single RSS 2.0 feed entry with title, link, and optional id, published date, summary, and author.
+.FeedItem (
+  FeedItem
+    .title Str
+    .link Str
+    .id ( Maybe Str )
+    .published ( Maybe Str )
+    .summary ( Maybe Str )
+    .author ( Maybe Str )
+) ;
+
+'' RSS 2.0 feed metadata: site origin, title, optional description and language, and route pattern.
+.Feed (
+  Feed
+    .origin Str
+    .title Str
+    .description ( Maybe Str )
+    .lang ( Maybe Str )
+    .pattern Str
+) ;
+
+'' Title and link. The other fields stay empty.
+.feedItem ( Str Str -- FeedItem ) [ Nothing Nothing Nothing Nothing FeedItem ] ::
+'' Sets the GUID string on a FeedItem.
+.feedItemId ( FeedItem Str -- FeedItem ) [ Just >>id ] ::
+'' Sets the publication date (pubDate) string on a FeedItem.
+.feedItemPublished ( FeedItem Str -- FeedItem ) [ Just >>published ] ::
+'' Sets the summary/description on a FeedItem.
+.feedItemSummary ( FeedItem Str -- FeedItem ) [ Just >>summary ] ::
+'' Sets the author on a FeedItem.
+.feedItemAuthor ( FeedItem Str -- FeedItem ) [ Just >>author ] ::
+
+'' Origin and title. The path is /feed.xml. Description and lang stay empty.
+.feedOf ( Str Str -- Feed ) [ Nothing Nothing "/feed.xml" Feed ] ::
+'' Sets the channel description on a Feed.
+.feedDescription ( Feed Str -- Feed ) [ Just >>description ] ::
+'' Sets the channel language code on a Feed.
+.feedLanguage ( Feed Str -- Feed ) [ Just >>lang ] ::
+'' Sets the route path where the Feed is served.
+.feedAt ( Feed Str -- Feed ) [ >>pattern ] ::
+
+.xmlTag ( Str Str -- Str ) [
+  escapeText over "<" swap concat ">" concat swap concat
+  swap "</" swap concat ">" concat concat
+] ::
+
+.optTag ( Str ( Maybe Str ) -- Str ) [
+  _ Just -> Just>> xmlTag,
+  _ Nothing -> drop2 ""
+] ::
+
+.wholeLink ( Str -- Bool ) [
+  dup "http://" startsWith
+  [ drop true ]
+  [ "https://" startsWith ]
+  if
+] ::
+
+.absolute ( Str Str -- Str ) [
+  dup wholeLink
+  [ nip ]
+  [ swap rootOrigin swap concat ]
+  if
+] ::
+
+.guidXml ( Str ( Maybe Str ) -- Str ) [
+  swap fromMaybe escapeText
+  "<guid isPermaLink=\"false\">" swap concat "</guid>" concat
+] ::
+
+.itemXml ( FeedItem Str -- Str ) [
+  over link>> absolute
+  dup "link" swap xmlTag
+  swap pick id>> guidXml concat
+  over title>> "title" swap xmlTag "<item>" swap concat swap concat
+  over published>> "pubDate" swap optTag concat
+  over summary>> "description" swap optTag concat
+  swap author>> "author" swap optTag concat
+  "</item>" concat
+] ::
+
+.itemsXml ( Str ( Array FeedItem ) -- Str ) [
+  swap [ itemXml ] cons map "" [ concat ] fold
+] ::
+
+'' The description, or the title when the description was left empty.
+.feedText ( Feed -- Str ) [
+  [ description>> ] [ title>> ] bi fromMaybe
+] ::
+
+.selfLink ( Feed -- Str ) [
+  [ origin>> rootOrigin ] [ pattern>> ] bi concat escapeText
+  "<atom:link href=\"" swap concat "\" rel=\"self\" type=\"application/rss+xml\"/>" concat
+] ::
+
+.channelXml ( ( Array FeedItem ) Feed -- Str ) [
+  "<?xml version=\"1.0\" encoding=\"utf-8\"?><rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\"><channel>"
+  over title>> "title" swap xmlTag concat
+  over origin>> "link" swap xmlTag concat
+  over feedText "description" swap xmlTag concat
+  over lang>> "language" swap optTag concat
+  over selfLink concat
+  [ origin>> swap itemsXml ] dip swap concat
+  "</channel></rss>" concat
+] ::
+
+.feedBody ( ( Array FeedItem ) Feed -- Response ) [
+  channelXml "application/xml; charset=utf-8" swap body
+] ::
+
+.feedGet ( ( Context s ) Feed ( ( Context s ) -- ( Task ( Array FeedItem ) ) ) -- ( Task ActionResult ) ) [
+  [ swap ] dip call swap [ feedBody Respond ] cons map
+] ::
+
+'' RSS 2.0 at the feed's path. Receives Context s so items can query Worker bindings or state.
+.feed ( Feed ( ( Context s ) -- ( Task ( Array FeedItem ) ) ) -- ( Route s ) ) [
+  over pattern>> unrot [ feedGet ] cons cons "GET" swap methodHandler endpoint staticRoute
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+
+"sitemapEscapesAmp" < true > [
+  "https://example.com" < "/search?a=1&b=2" > sitemapXml
+  "https://example.com/search?a=1&amp;b=2" contains
+] ?
+
+"wholeLinkRejectsPath" < "https://example.com/http-guide" > [
+  "https://example.com" "/http-guide" absolute
+] ?
+
+"wholeLinkKeepsHttps" < "https://other.test/x" > [
+  "https://example.com" "https://other.test/x" absolute
+] ?

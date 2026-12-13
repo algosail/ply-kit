@@ -1,0 +1,288 @@
+'' CSRF double-submit protection. Cookie: kit-csrf. Form field: _csrf. Header: kit-csrf.
+
+(
+  CsrfConfig, defaultCsrf, withTrustedOrigin, skipOriginCheck, allowInsecureCookie,
+  csrfMiddleware, csrfWith, csrfToken, csrfField
+) @
+
+"@plylang/prelude" ( concat, equal, notEqual, map, of, chain, elem ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, isJust, fromMaybe ) ~
+"@plylang/either" ( Either, Left, Right ) ~
+"@plylang/arrays" ( head ) ~
+"@plylang/strings" ( contains, split, stripPrefix, stripSuffix, toLower ) ~
+"@plylang/map" ( Map, emptyMap, insert, lookup ) ~
+"@plylang/task" ( Task ) ~
+"@plylang/dom" ( Html, render ) ~
+"@plylang/dom/Html" ( input ) ~
+"@plylang/dom/Attr" ( typeHidden, name, valueAttr ) ~
+"Http/Crypto" ( randomBytesBase64Url, timingEqual ) ~
+"Http/Context" ( Context ) ~
+"Http/Request" ( Request, requestCookies, requestHeader, readForm, requestOf ) ~
+"Http/Response" ( Response, errorResponse, withCookie ) ~
+"Http/Cookie" ( Cookie, cookie, allowJsCookie, allowHttpCookie ) ~
+"Middleware" ( Middleware ) ~
+
+'' Configuration for CSRF protection: optional trusted origin, origin check flag, and Secure cookie flag.
+.CsrfConfig (
+  CsrfConfig
+    .origin ( Maybe Str )
+    .checkOrigin Bool
+    .secure Bool
+) ;
+
+.Proof ( s.
+  Proof
+    .context ( Context s )
+    .token Str
+    .minted Bool
+    .rule CsrfConfig
+) ;
+
+.Held ( s.
+  Held
+    .next ( ( Context s ) -- ( Task Response ) )
+    .proof ( Proof s )
+) ;
+
+'' Default CsrfConfig: checks Origin against request origin and requires a Secure cookie.
+.defaultCsrf ( -- CsrfConfig ) [ Nothing true true CsrfConfig ] ::
+
+'' Compare Origin with this site, not with the request's own origin.
+.withTrustedOrigin ( CsrfConfig Str -- CsrfConfig ) [ Just >>origin ] ::
+
+'' A foreign Origin is allowed.
+.skipOriginCheck ( CsrfConfig -- CsrfConfig ) [ false >>checkOrigin ] ::
+
+'' The cookie may travel over plain HTTP.
+.allowInsecureCookie ( CsrfConfig -- CsrfConfig ) [ false >>secure ] ::
+
+.freshToken ( -- Str ) [ 32 randomBytesBase64Url ] ::
+.issue ( Request Str -- Request ) [ Just >>csrfToken ] ::
+.issuedOf ( Request -- ( Maybe Str ) ) [ csrfToken>> ] ::
+.sameText ( Str Str -- Bool ) [ timingEqual ] ::
+
+.authorityHead ( Str -- Str ) [
+  "/" split head "" fromMaybe
+  "?" split head "" fromMaybe
+  "#" split head "" fromMaybe
+  toLower
+] ::
+
+.stripPort ( Str Str -- Str ) [
+  over swap stripSuffix swap fromMaybe
+] ::
+
+.joinOrigin ( Str Str Str -- Str ) [
+  [ authorityHead ] dip stripPort
+  dup "" equal
+  [ drop2 "" ]
+  [ concat ]
+  if
+] ::
+
+.originOf ( Str -- Str ) [
+  dup "http://" stripPrefix
+  [ Just -> nip "http://" swap Just>> ":80" joinOrigin,
+    Nothing ->
+      drop "https://" stripPrefix
+      [ Just -> "https://" swap Just>> ":443" joinOrigin,
+        Nothing -> drop "" ] call ] call
+] ::
+
+.carried ( Request -- ( Maybe Str ) ) [ requestCookies "kit-csrf" lookup ] ::
+
+'' The token just issued, or the one the browser brought. Empty until CSRF middleware has seen the request.
+.csrfToken ( Request -- ( Maybe Str ) ) [
+  dup issuedOf dup isJust
+  [ nip ]
+  [ drop carried ]
+  if
+] ::
+"brought" < "abc" > [
+  "GET" "/" emptyMap "cookie" "kit-csrf=abc" insert "" requestOf
+  csrfToken "" fromMaybe
+] ??
+
+'' The hidden _csrf input field. Value is empty until CSRF middleware has issued a token.
+.csrfField ( Request -- ( Html Unit ) ) [
+  csrfToken "" fromMaybe
+  input typeHidden "_csrf" name
+  swap valueAttr
+] ::
+"hidden" < true > [
+  "GET" "/" emptyMap "" requestOf csrfField render "name=\"_csrf\"" contains
+] ??
+
+.safeMethod ( Str -- Bool ) [ < "GET" "HEAD" "OPTIONS" > swap elem ] ::
+
+.tokenCookie ( Str Bool -- Cookie ) [
+  [ "kit-csrf" swap cookie allowJsCookie ] dip
+  [ ] [ allowHttpCookie ] if
+] ::
+
+.hostOrigin ( ( Context s ) -- Str ) [
+  headers>> "host" lookup
+  [ Just -> Just>> "http://" swap concat,
+    Nothing -> drop "" ] call
+] ::
+
+.siteOrigin ( ( Context s ) -- Str ) [
+  dup url>> originOf dup "" equal
+  [ drop hostOrigin ]
+  [ nip ]
+  if
+] ::
+
+.provedFrom ( ( Context s ) CsrfConfig ( Maybe Str ) -- ( Proof s ) ) [
+  _ _ Just -> Just>> swap false swap Proof,
+  _ _ Nothing -> drop freshToken swap true swap Proof
+] ::
+
+.proved ( ( Context s ) CsrfConfig -- ( Proof s ) ) [
+  over cookies>> "kit-csrf" lookup provedFrom
+] ::
+
+.written ( ( Proof s ) Request -- ( Proof s ) ) [
+  over context>> swap >>request >>context
+] ::
+
+.stamped ( ( Proof s ) -- ( Proof s ) ) [
+  dup [ context>> request>> ] [ token>> ] bi issue written
+] ::
+
+.remembered ( Response ( Proof s ) -- Response ) [
+  dup minted>>
+  [ [ token>> ] [ rule>> secure>> ] bi tokenCookie withCookie ]
+  [ drop ]
+  if
+] ::
+
+.pass ( ( ( Context s ) -- ( Task Response ) ) ( Proof s ) -- ( Task Response ) ) [
+  dup context>> rot call swap [ remembered ] cons map
+] ::
+
+.noToken ( ( Proof s ) -- Response ) [
+  [ token>> ] [ rule>> secure>> ] bi tokenCookie
+  403 "no csrf token: the page was opened too long ago" errorResponse
+  swap withCookie
+] ::
+
+.otherSiteReply ( -- Response ) [
+  403 "the request came from another site" errorResponse
+] ::
+
+.mismatch ( -- Response ) [
+  403 "the csrf token did not match" errorResponse
+] ::
+
+.allowedOrigin ( ( Proof s ) -- Str ) [
+  [ rule>> origin>> ] [ context>> siteOrigin ] bi fromMaybe
+] ::
+
+.cameFrom ( ( Maybe Str ) Str -- Bool ) [
+  Just _ -> [ Just>> ] dip notEqual,
+  Nothing _ -> drop2 false
+] ::
+
+.foreignOrigin ( ( Proof s ) -- Bool ) [
+  [ context>> request>> "origin" requestHeader ] [ allowedOrigin ] bi cameFrom
+] ::
+
+.otherSite ( ( Proof s ) -- Bool ) [
+  dup rule>> checkOrigin>>
+  [ foreignOrigin ]
+  [ drop false ]
+  if
+] ::
+
+.formType ( Str -- Bool ) [
+  dup "form-urlencoded" contains
+  [ drop true ]
+  [ "multipart/form-data" contains ]
+  if
+] ::
+
+.fieldToken ( ( Either Str ( Map Str Str ) ) -- ( Maybe Str ) ) [
+  Right -> Right>> "_csrf" lookup,
+  Left -> drop Nothing
+] ::
+
+.bodyToken ( ( Proof s ) -- ( Task ( Maybe Str ) ) ) [
+  context>> request>>
+  dup "content-type" requestHeader "" fromMaybe formType
+  [ readForm [ fieldToken ] map ]
+  [ drop Nothing of ]
+  if
+] ::
+
+.headerToken ( ( Proof s ) -- ( Maybe Str ) ) [
+  context>> request>> "kit-csrf" requestHeader
+] ::
+
+.shownToken ( ( Proof s ) -- ( Task ( Maybe Str ) ) ) [
+  dup headerToken dup isJust
+  [ nip of ]
+  [ drop bodyToken ]
+  if
+] ::
+
+.judgedBool ( ( Held s ) Bool -- ( Task Response ) ) [
+  [ [ next>> ] [ proof>> ] bi pass ]
+  [ drop mismatch of ]
+  if
+] ::
+
+.judged ( ( Maybe Str ) ( Held s ) -- ( Task Response ) ) [
+  Just _ ->
+    [ Just>> ] dip dup proof>> token>> rot sameText judgedBool,
+  Nothing _ -> drop2 mismatch of
+] ::
+
+.matchShown ( ( ( Context s ) -- ( Task Response ) ) ( Proof s ) -- ( Task Response ) ) [
+  Held dup proof>> shownToken swap [ judged ] cons chain
+] ::
+
+.siteOrToken ( ( ( Context s ) -- ( Task Response ) ) ( Proof s ) -- ( Task Response ) ) [
+  dup otherSite
+  [ drop2 otherSiteReply of ]
+  [ matchShown ]
+  if
+] ::
+
+.checkUnsafe ( ( ( Context s ) -- ( Task Response ) ) ( Proof s ) -- ( Task Response ) ) [
+  dup minted>>
+  [ nip noToken of ]
+  [ siteOrToken ]
+  if
+] ::
+
+.guarded ( ( ( Context s ) -- ( Task Response ) ) ( Proof s ) -- ( Task Response ) ) [
+  dup context>> method>> safeMethod
+  [ pass ]
+  [ checkUnsafe ]
+  if
+] ::
+
+.stepGuard ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) CsrfConfig -- ( Task Response ) ) [
+  rot swap proved swap [ stamped ] dip swap guarded
+] ::
+
+'' Builds CSRF protection Middleware using a custom CsrfConfig.
+.csrfWith ( CsrfConfig -- ( Middleware s ) ) [
+  [ [ stepGuard ] cons cons ] cons
+] ::
+
+'' The default CSRF middleware. Origin is checked and the cookie requires HTTPS.
+.csrfMiddleware ( -- ( Middleware s ) ) [ defaultCsrf csrfWith ] ::
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+
+'' A request CSRF middleware has not seen has no token.
+"absent" < "" > [
+  "GET" "/" emptyMap "" requestOf csrfToken "" fromMaybe
+] ?
+
+"hiddenValue" < true > [
+  "GET" "/" emptyMap "" requestOf csrfField render "value=\"\"" contains
+] ?

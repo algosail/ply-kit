@@ -1,0 +1,35 @@
+'' A Node HTTP server for a Kit application. port 0 asks the host for a free port.
+'' listen binds 127.0.0.1; listenAt accepts an explicit bind host (e.g. "0.0.0.0").
+
+( Server, serverPort, closeServer, listen, listenAt ) @
+
+"@plylang/prelude" ( map ) ~
+"@plylang/either" ( Either ) ~
+"@plylang/effect" ( Effect ) ~
+"@plylang/task" ( Task, promise, Promise ) ~
+"Route/App" ( App ) ~
+"Http/Request" ( Request ) ~
+"Http/Response" ( WireResponse, toWireResponse ) ~
+"Route/Dispatch" ( toHandler ) ~
+
+'' Running Node HTTP server handle.
+.Server () *
+
+'' Returns the TCP port the server is listening on.
+.serverPort ( Server -- Num ) **
+'' Returns an Effect that closes the server and stops accepting connections.
+.closeServer ( Server -- ( Effect Unit ) ) **
+.openServerAt ( Str Num ( Request -- ( Task WireResponse ) ) -- ( Promise Server ) ) **
+
+'' Binds on an explicit host and port.
+.listenAt ( ( App s ) Str Num -- ( Task ( Either Str Server ) ) ) [
+  rot toHandler
+  [ call [ toWireResponse ] map ] cons
+  [ openServerAt ] cons cons cons
+  promise
+] ::
+
+'' Binds on 127.0.0.1 and the given port.
+.listen ( ( App s ) Num -- ( Task ( Either Str Server ) ) ) [
+  "127.0.0.1" swap listenAt
+] ::

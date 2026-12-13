@@ -1,0 +1,38 @@
+'' Cloudflare Worker fetch adapter for a Kit App.
+'' Nothing for pages leaves every page live (as in wrangler dev).
+'' fetch serves the recorded static prefix from the platform ASSETS binding and does not touch disk.
+'' This module does not import the Node listener, fs, or the page build.
+
+( WorkerHandler, worker ) @
+
+"@plylang/prelude" ( map ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing ) ~
+"@plylang/map" ( Map ) ~
+"@plylang/task" ( Task ) ~
+"Route/App" ( App ) ~
+"Route/Dispatch" ( toHandler ) ~
+"Static/Manifest" ( StaticManifest, withPrerendered ) ~
+"Http/Request" ( Request ) ~
+"Http/Response" ( WireResponse, toWireResponse ) ~
+
+'' Cloudflare Worker export object exposing a fetch handler.
+.WorkerHandler () *
+
+.host ( ( Request -- ( Task WireResponse ) ) StaticManifest -- WorkerHandler ) **
+
+.planted ( ( App s ) ( Maybe ( Map Str Str ) ) -- ( App s ) ) [
+  _ Just -> Just>> withPrerendered,
+  _ Nothing -> drop
+] ::
+
+'' Known addresses answer from the map. Nothing leaves every route live.
+.adopted ( ( App s ) StaticManifest -- ( App s ) ) [
+  pages>> planted
+] ::
+
+'' Builds a WorkerHandler from an App and StaticManifest.
+.worker ( ( App s ) StaticManifest -- WorkerHandler ) [
+  tuck adopted toHandler
+  [ call [ toWireResponse ] map ] cons
+  swap host
+] ::

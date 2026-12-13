@@ -1,0 +1,49 @@
+'' kit-data.json on disk. The worker does not import this module.
+'' A missing file is an empty map, so every address stays live.
+
+( savePrerenderMap, loadPrerenderMap, writeUtf8 ) @
+
+"@plylang/prelude" ( concat, map, fold ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
+"@plylang/strings" ( stripSuffix ) ~
+"@plylang/map" ( Map, Entry, emptyMap, toEntries, fromEntries ) ~
+"@plylang/effect" ( Effect ) ~
+"Http/Json" ( Json, emptyJson, putStr, strFromJson, jsonFromStr, entriesOfJson, strOfJson ) ~
+"Static/Manifest" ( PrerenderResult, prerenderManifestFile ) ~
+
+'' Synchronously writes a UTF-8 string to a file path on disk (creating parent directories as needed).
+.writeUtf8 ( Str Str -- Unit ) **
+.readUtf8 ( Str -- Str ) **
+
+.manifestPath ( Str -- Str ) [
+  dup "/" stripSuffix swap fromMaybe "/" concat prerenderManifestFile concat
+] ::
+
+.putEntry ( Json ( Entry Str Str ) -- Json ) [
+  Entry>> putStr
+] ::
+
+.recordText ( ( Map Str Str ) -- Str ) [
+  toEntries emptyJson [ putEntry ] fold strFromJson
+] ::
+
+.decodeEntry ( ( Entry Str Json ) -- ( Entry Str Str ) ) [
+  Entry>> strOfJson "" fromMaybe Entry
+] ::
+
+.recordMap ( Str -- ( Map Str Str ) ) [
+  jsonFromStr
+  [ Just -> Just>> entriesOfJson [ decodeEntry ] map fromEntries,
+    Nothing -> drop emptyMap ] call
+] ::
+
+'' Writes the prerendered pages map to kit-data.json. Skipped addresses are not in it.
+.savePrerenderMap ( Str PrerenderResult -- ( Effect Unit ) ) [
+  [ manifestPath ] dip pages>> recordText
+  [ writeUtf8 ] cons cons Effect
+] ::
+
+'' Loads the prerendered pages map from kit-data.json. A missing file yields an empty map.
+.loadPrerenderMap ( Str -- ( Effect ( Map Str Str ) ) ) [
+  [ manifestPath readUtf8 recordMap ] cons Effect
+] ::

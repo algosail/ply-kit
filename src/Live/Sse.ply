@@ -1,0 +1,210 @@
+'' An application SSE channel. The path is chosen and is not /live.
+'' The response stays open. The host writes events to whoever is listening.
+'' A comment heartbeat keeps the connection from looking idle. The default is 15 seconds.
+'' Zero and below send no heartbeat. withReplay supplies what a reconnecting browser missed.
+'' Without that, an event sent while nobody was listening is gone.
+'' Copies of a channel hold its ChannelId. The listeners live under that id.
+
+(
+  SseChannel, sseChannel, withHeartbeat, withReplay, sseRoute, publishSse, sendInvalidate,
+  formatSseEvent, sseResponse, lastEventId
+) @
+
+"@plylang/prelude" ( concat, equal, notEqual, show, map, filter, fold, of, append ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing ) ~
+"@plylang/strings" ( split, joinWith ) ~
+"@plylang/map" ( Map, emptyMap, insert ) ~
+"@plylang/effect" ( Effect, catch, message ) ~
+"@plylang/task" ( Task ) ~
+"Live/Event" ( LiveEvent, liveEvent, withEventType, withEventId, withRetry ) ~
+"Live/Broker" ( ChannelId, newChannelId, publishEvent ) ~
+"Http/Response" ( Response, StreamResponse, StreamBody, statusOf, responseHeader, bodyOf ) ~
+"Http/Request" ( Request, requestHeader, requestOf ) ~
+"Http/Context" ( Context ) ~
+"Route" ( Route, endpoint, methodHandler, ActionResult, Respond ) ~
+
+'' The path, the heartbeat, the replay callback, and the id the host listens on.
+'' withHeartbeat and withReplay copy this record. Both hold the same channelId.
+.SseChannel (
+  SseChannel
+    .path Str
+    .heartbeatMs Num
+    .replay ( Maybe ( ( Maybe Str ) -- ( Array LiveEvent ) ) )
+    .channelId ChannelId
+) ;
+
+.ownPath ( Str -- Bool ) [
+  dup "" equal
+  [ drop false ]
+  [ "/live" notEqual ]
+  if
+] ::
+
+.whyPath ( Str -- Str ) [
+  "/live" equal
+  [ "sseChannel: /live belongs to the WebSocket channel. Pass another path." ]
+  [ "sseChannel: pass the path this channel answers on." ]
+  if
+] ::
+
+'' The id is born here. The heartbeat is 15 seconds. Nothing is replayed yet.
+.opened ( Str -- SseChannel ) [ 15000 Nothing newChannelId SseChannel ] ::
+
+'' The path is required. /live belongs to the WebSocket channel.
+.sseChannel ( Str -- SseChannel ) [
+  dup ownPath
+  [ opened ]
+  [ whyPath throw ]
+  if
+] ::
+
+'' How often a comment heartbeat is written, in milliseconds. Zero and below write none.
+.withHeartbeat ( SseChannel Num -- SseChannel ) [ >>heartbeatMs ] ::
+
+'' What a browser missed, from the last id it saw. Nothing means it saw nothing.
+.withReplay ( SseChannel ( ( Maybe Str ) -- ( Array LiveEvent ) ) -- SseChannel ) [ Just >>replay ] ::
+
+.metaLine ( Str ( Maybe Str ) -- ( Maybe Str ) ) [
+  _ Just -> Just>> [ ": " concat ] dip concat Just,
+  _ Nothing -> drop2 Nothing
+] ::
+
+.retryText ( ( Maybe Num ) -- ( Maybe Str ) ) [
+  [ show ] map
+] ::
+
+.pushSome ( ( Array Str ) ( Maybe Str ) -- ( Array Str ) ) [
+  _ Just -> Just>> append,
+  _ Nothing -> drop
+] ::
+
+.dataLine ( Str -- Str ) [ "data: " swap concat ] ::
+
+.blankData ( Str -- ( Array Str ) ) [
+  dup "" equal
+  [ drop < "" > ]
+  [ "\n" split ]
+  if
+] ::
+
+.dataLines ( Str -- ( Array Str ) ) [ blankData [ dataLine ] map ] ::
+
+'' One event as SSE text. event, id, and retry come first. data is one line each.
+.formatSseEvent ( LiveEvent -- Str ) [
+  <>
+  over event>> "event" swap metaLine pushSome
+  over id>> "id" swap metaLine pushSome
+  over retry>> retryText "retry" swap metaLine pushSome
+  swap data>> dataLines concat
+  "\n" joinWith "\n\n" concat
+] ::
+"onlyData" < "data: hi\n\n" > [ "hi" liveEvent formatSseEvent ] ??
+"fullText" < "event: kit-part\nid: 184\nretry: 1500\ndata: comments\n\n" > [
+  "comments" liveEvent "kit-part" withEventType "184" withEventId 1500 withRetry formatSseEvent
+] ??
+
+.streamHeaders ( -- ( Map Str Str ) ) [
+  emptyMap
+  "content-type" "text/event-stream; charset=utf-8" insert
+  "cache-control" "no-cache, no-transform" insert
+  "x-accel-buffering" "no" insert
+] ::
+
+.joinedText ( ( Array LiveEvent ) -- Str ) [
+  [ formatSseEvent ] map "" [ concat ] fold
+] ::
+
+.runReplay ( ( Maybe ( ( Maybe Str ) -- ( Array LiveEvent ) ) ) ( Maybe Str ) -- Str ) [
+  Just _ -> swap Just>> call joinedText,
+  Nothing _ -> drop2 ""
+] ::
+
+.replayLines ( SseChannel ( Maybe Str ) -- Str ) [
+  [ replay>> ] dip runReplay
+] ::
+
+'' The open SSE response. replayBody is the text a reconnecting browser missed.
+.sseResponse ( SseChannel ( Maybe Str ) -- Response ) [
+  over [ heartbeatMs>> ] [ channelId>> ] bi
+  [ replayLines ] dip2
+  rot
+  [ 200 streamHeaders <> ] dip3
+  StreamBody StreamResponse
+] ::
+"openReply" < "200" > [ "/updates" sseChannel Nothing sseResponse statusOf show ] ??
+"openType" < "text/event-stream; charset=utf-8" Just > [
+  "/updates" sseChannel Nothing sseResponse "content-type" responseHeader
+] ??
+
+'' The id the browser last saw. A blank header is the same as none.
+.present ( ( Maybe Str ) -- ( Maybe Str ) ) [
+  [ "" notEqual ] filter
+] ::
+
+'' Reads the Last-Event-ID header from a Request, returning Nothing when absent or blank.
+.lastEventId ( Request -- ( Maybe Str ) ) [
+  "last-event-id" requestHeader present
+] ::
+"seenId" < "184" Just > [
+  "GET" "/" emptyMap "last-event-id" "184" insert "" requestOf lastEventId
+] ??
+"absentId" < Nothing > [
+  "GET" "/" emptyMap "" requestOf lastEventId
+] ??
+
+'' The id the browser sent, then this channel stays open at its heartbeat.
+.channelAnswer ( ( Context s ) SseChannel -- ( Task ActionResult ) ) [
+  [ request>> lastEventId ] dip swap sseResponse Respond of
+] ::
+
+'' GET route for this SSE channel.
+.sseRoute ( SseChannel -- ( Route s ) ) [
+  dup path>> swap [ channelAnswer ] cons "GET" swap methodHandler endpoint
+] ::
+
+'' Post an event to whoever is listening now.
+.posted ( SseChannel LiveEvent -- Unit ) [
+  swap channelId>> swap formatSseEvent publishEvent unit
+] ::
+
+'' Returns an Effect that publishes a LiveEvent to all active listeners on an SseChannel.
+.publishSse ( SseChannel LiveEvent -- ( Effect Unit ) ) [
+  [ posted ] cons cons Effect
+] ::
+
+'' Sends a kit-part fragment invalidation event on this SSE channel.
+.sendInvalidate ( SseChannel Str -- ( Effect Unit ) ) [
+  liveEvent "kit-part" withEventType publishSse
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+
+'' Each line of data is its own data field.
+"severalLines" < "data: a\ndata: b\n\n" > [ "a\nb" liveEvent formatSseEvent ] ?
+
+'' An empty data is one blank data field.
+"emptyData" < "data: \n\n" > [ "" liveEvent formatSseEvent ] ?
+
+"blankId" < Nothing > [
+  "GET" "/" emptyMap "last-event-id" "" insert "" requestOf lastEventId
+] ?
+
+"openCache" < "no-cache, no-transform" Just > [
+  "/updates" sseChannel Nothing sseResponse "cache-control" responseHeader
+] ?
+
+"openBuffer" < "no" Just > [
+  "/updates" sseChannel Nothing sseResponse "x-accel-buffering" responseHeader
+] ?
+
+"openBody" < "" > [ "/quiet" sseChannel 0 withHeartbeat Nothing sseResponse bodyOf ] ?
+
+'' /live belongs to the WebSocket channel.
+"liveTaken" < "sseChannel: /live belongs to the WebSocket channel. Pass another path." > [
+  [ "/live" sseChannel drop "" ] [ message ] catch
+] ?
+
+"pathNeeded" < "sseChannel: pass the path this channel answers on." > [
+  [ "" sseChannel drop "" ] [ message ] catch
+] ?

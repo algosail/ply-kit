@@ -1,0 +1,295 @@
+'' Cancellable HTTP fetch as a cold Task, lazy Task -> Stream adapter,
+'' and reactive WebSocket / EventSource event streams for browser islands.
+
+(
+  FetchRequest, FetchResponse,
+  getRequest, postRequest, withFetchMethod, withFetchHeader, withFetchBody,
+  fetchText, fetchJsonWith, fetchJson,
+  taskToStream, watchSse, watchWebSocket
+) @
+
+"@plylang/prelude" ( equal, concat, show, inc, dec, map ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, isJust, fromMaybe ) ~
+"@plylang/either" ( Either, Left, Right ) ~
+"@plylang/map" ( Map, Entry, emptyMap, insert, toEntries ) ~
+"@plylang/effect" ( Effect, perform, ensure ) ~
+"@plylang/refs" ( Ref, new, read, write, modify, modify_ ) ~
+"@plylang/reactive/Stream" ( Stream, LiveStream, occurrences, listenAt ) ~
+"@plylang/reactive" ( Occurrence, StreamSink, streamSink, clock ) ~
+"@plylang/task/Core" ( Task, makeTask, fork, cancel ) ~
+"Http/Json" ( Json, jsonFromStr ) ~
+"Live/Event" ( LiveEvent, liveEvent, withEventType, withEventId ) ~
+
+.FetchTicket () *
+.Closer () *
+
+'' Outgoing client fetch request configuration (method, URL, headers, optional body).
+.FetchRequest (
+  FetchRequest
+    .method Str
+    .url Str
+    .headers ( Map Str Str )
+    .body ( Maybe Str )
+) ;
+
+'' Client fetch response containing HTTP status, 2xx ok flag, and text body.
+.FetchResponse (
+  FetchResponse
+    .status Num
+    .ok Bool
+    .body Str
+) ;
+
+.startFetch (
+  Str Str ( Array ( Entry Str Str ) ) Bool Str
+  ( FetchResponse -- ( Effect Unit ) )
+  ( Str -- ( Effect Unit ) )
+  -- FetchTicket
+) **
+
+.abortFetch ( FetchTicket -- ) **
+.openEventSource ( Str ( Str Str Str -- ( Effect Unit ) ) -- Closer ) **
+.openWebSocket ( Str ( Str Str Str -- ( Effect Unit ) ) -- Closer ) **
+.runCloser ( Closer -- ) **
+
+'' Creates a GET FetchRequest for the given URL.
+.getRequest ( Str -- FetchRequest ) [ "GET" swap emptyMap Nothing FetchRequest ] ::
+'' Creates a POST FetchRequest for the given URL and request body string.
+.postRequest ( Str Str -- FetchRequest ) [ [ "POST" swap emptyMap ] dip Just FetchRequest ] ::
+'' Sets the HTTP method on a FetchRequest.
+.withFetchMethod ( FetchRequest Str -- FetchRequest ) [ >>method ] ::
+'' Adds or replaces a header on a FetchRequest.
+.withFetchHeader ( FetchRequest Str Str -- FetchRequest ) [ pick headers>> unrot insert >>headers ] ::
+'' Sets the body string on a FetchRequest.
+.withFetchBody ( FetchRequest Str -- FetchRequest ) [ Just >>body ] ::
+
+.cancelling ( FetchTicket -- ( Effect Unit ) ) [
+  [ abortFetch unit ] cons Effect
+] ::
+
+.deliverOk ( FetchResponse ( ( Either Str FetchResponse ) -- ( Effect Unit ) ) -- ( Effect Unit ) ) [
+  [ Right ] dip call
+] ::
+
+.deliverErr ( Str ( ( Either Str FetchResponse ) -- ( Effect Unit ) ) -- ( Effect Unit ) ) [
+  [ Left ] dip call
+] ::
+
+.launchFetch (
+  FetchRequest
+  ( FetchResponse -- ( Effect Unit ) )
+  ( Str -- ( Effect Unit ) )
+  -- FetchTicket
+) [
+  [ [ [ method>> ] [ url>> ] [ headers>> toEntries ] tri ] keep
+    [ body>> isJust ] [ body>> "" fromMaybe ] bi ] dip2
+  startFetch
+] ::
+
+.driveFetch ( ( ( Either Str FetchResponse ) -- ( Effect Unit ) ) FetchRequest -- ( Effect Unit ) ) [
+  swap
+  [ [ deliverOk ] cons ] [ [ deliverErr ] cons ] bi
+  launchFetch cancelling
+] ::
+
+'' Fetches a request and returns status, ok flag, and text body (preserving 4xx/5xx responses).
+.fetchText ( FetchRequest -- ( Task ( Either Str FetchResponse ) ) ) [
+  [ driveFetch ] cons makeTask
+] ::
+
+.parseJsonReply ( FetchResponse -- ( Either Str Json ) ) [
+  dup ok>>
+  [ body>> jsonFromStr
+    [ Just -> Just>> Right,
+      Nothing -> drop "invalid json" Left ] call ]
+  [ status>> show "HTTP " swap concat Left ]
+  if
+] ::
+
+.replyToJson ( ( Either Str FetchResponse ) -- ( Either Str Json ) ) [
+  Left -> Left>> Left,
+  Right -> Right>> parseJsonReply
+] ::
+
+'' Fetches a request as JSON. Non-2xx responses and parse/network errors resolve as Left.
+.fetchJsonWith ( FetchRequest -- ( Task ( Either Str Json ) ) ) [
+  fetchText [ replyToJson ] map
+] ::
+
+'' Convenience GET JSON fetch.
+.fetchJson ( Str -- ( Task ( Either Str Json ) ) ) [
+  getRequest fetchJsonWith
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Cold Task -> lazy Stream
+
+.TaskFeed ( a.
+  TaskFeed
+    .task ( Task a )
+    .sink ( Ref ( StreamSink a ) )
+    .started ( Ref Bool )
+    .seats ( Ref Num )
+    .cancel ( Ref ( Effect Unit ) )
+) ;
+
+.advanceClock ( -- Num ) [
+  clock inc dup .clock =
+] ::
+
+.pushSinkValue ( a ( StreamSink a ) -- ( Effect Unit ) ) [
+  [ advanceClock swap push>> call unit ] cons cons Effect
+] ::
+
+.ensureSink ( ( TaskFeed a ) -- ( StreamSink a ) ) [
+  dup started>> read
+  [ sink>> read ]
+  [ sink>> streamSink dup [ write ] dip ]
+  if
+] ::
+
+.bootFeed ( ( StreamSink a ) ( TaskFeed a ) -- ) [
+  dup started>> read
+  [ drop2 ]
+  [ dup started>> true write
+    dup task>> rot [ pushSinkValue ] cons
+    fork [ cancel ] map perform
+    swap cancel>> swap write ]
+  if
+] ::
+
+.leaveFeed ( ( Ref Bool ) ( TaskFeed a ) -- ) [
+  over read
+  [ [ false write ] dip
+    dup seats>> [ dec ] modify 0 equal
+    [ dup cancel>> read perform drop
+      started>> false write ]
+    [ drop ]
+    if ]
+  [ drop2 ]
+  if
+] ::
+
+.stopFeed ( ( Effect Unit ) ( Ref Bool ) ( TaskFeed a ) -- Unit ) [
+  [ [ perform ] cons ] dip2
+  [ leaveFeed ] cons cons
+  ensure
+] ::
+
+.joinFeed ( ( a Num -- ( Effect Unit ) ) ( TaskFeed a ) -- ( Effect Unit ) ) [
+  dup seats>> [ inc ] modify_
+  dup ensureSink
+  dup [ rot swap stream>> listenAt ] dip
+  rot tuck bootFeed
+  true new swap
+  [ stopFeed ] cons cons cons Effect
+] ::
+
+.readFeed ( ( TaskFeed a ) -- ( Array ( Occurrence a ) ) ) [
+  sink>> read stream>> occurrences
+] ::
+
+'' Converts a cold Task into a lazy subscription-driven Stream.
+'' Reading occurrences (e.g. during SSR) never starts the Task.
+'' Subscribing starts the Task; unsubscribing all listeners cancels it and resets cleanly.
+.taskToStream ( ( Task a ) -- ( Stream a ) ) [
+  streamSink new false new 0 new [ unit ] Effect new TaskFeed
+  dup [ readFeed ] cons
+  swap [ joinFeed ] cons
+  LiveStream
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Reactive browser EventSource & WebSocket event streams
+
+.LiveFeed (
+  LiveFeed
+    .opener ( Str ( Str Str Str -- ( Effect Unit ) ) -- Closer )
+    .url Str
+    .sink ( Ref ( StreamSink LiveEvent ) )
+    .started ( Ref Bool )
+    .seats ( Ref Num )
+    .stop ( Ref ( Effect Unit ) )
+) ;
+
+.optEvent ( LiveEvent Str -- LiveEvent ) [
+  dup "" equal [ drop ] [ withEventType ] if
+] ::
+
+.optId ( LiveEvent Str -- LiveEvent ) [
+  dup "" equal [ drop ] [ withEventId ] if
+] ::
+
+.decodeEvent ( Str Str Str -- LiveEvent ) [
+  [ swap liveEvent swap optEvent ] dip optId
+] ::
+
+.pushEvent ( Str Str Str ( StreamSink LiveEvent ) -- ( Effect Unit ) ) [
+  [ decodeEvent ] dip pushSinkValue
+] ::
+
+.ensureLiveSink ( LiveFeed -- ( StreamSink LiveEvent ) ) [
+  dup started>> read
+  [ sink>> read ]
+  [ sink>> streamSink dup [ write ] dip ]
+  if
+] ::
+
+.bootLive ( ( StreamSink LiveEvent ) LiveFeed -- ) [
+  dup started>> read
+  [ drop2 ]
+  [ dup started>> true write
+    swap over [ url>> ] [ opener>> ] bi
+    [ swap [ pushEvent ] cons ] dip call
+    [ runCloser unit ] cons Effect
+    swap stop>> swap write ]
+  if
+] ::
+
+.leaveLive ( ( Ref Bool ) LiveFeed -- ) [
+  over read
+  [ [ false write ] dip
+    dup seats>> [ dec ] modify 0 equal
+    [ dup stop>> read perform drop
+      started>> false write ]
+    [ drop ]
+    if ]
+  [ drop2 ]
+  if
+] ::
+
+.stopLive ( ( Effect Unit ) ( Ref Bool ) LiveFeed -- Unit ) [
+  [ [ perform ] cons ] dip2
+  [ leaveLive ] cons cons
+  ensure
+] ::
+
+.joinLive ( ( LiveEvent Num -- ( Effect Unit ) ) LiveFeed -- ( Effect Unit ) ) [
+  dup seats>> [ inc ] modify_
+  dup ensureLiveSink
+  dup [ rot swap stream>> listenAt ] dip
+  rot tuck bootLive
+  true new swap
+  [ stopLive ] cons cons cons Effect
+] ::
+
+.readLive ( LiveFeed -- ( Array ( Occurrence LiveEvent ) ) ) [
+  sink>> read stream>> occurrences
+] ::
+
+.makeLiveStream ( ( Str ( Str Str Str -- ( Effect Unit ) ) -- Closer ) Str -- ( Stream LiveEvent ) ) [
+  streamSink new false new 0 new [ unit ] Effect new LiveFeed
+  dup [ readLive ] cons
+  swap [ joinLive ] cons
+  LiveStream
+] ::
+
+'' Subscribes lazily to an SSE EventSource endpoint as a reactive Stream LiveEvent.
+.watchSse ( Str -- ( Stream LiveEvent ) ) [
+  [ openEventSource ] swap makeLiveStream
+] ::
+
+'' Subscribes lazily to a WebSocket endpoint as a reactive Stream LiveEvent.
+.watchWebSocket ( Str -- ( Stream LiveEvent ) ) [
+  [ openWebSocket ] swap makeLiveStream
+] ::

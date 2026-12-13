@@ -1,0 +1,458 @@
+'' A route pattern. A static piece, one segment, or a tail that must stand last.
+
+(
+  Segment, Static, Param, Rest, Pattern,
+  parsePattern, matchPattern, comparePatterns, href, safeLocalPath, hasCaptures, decodeSegment, encodeUri
+) @
+
+"@plylang/prelude" (
+  Ordering, LT, EQ, GT,
+  equal, notEqual, lt, between, compare, max, concat, add, sub, inc, dec, not,
+  map, filter, any, all, fold, size, isEmpty, show
+) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, isJust, fromMaybe, whenMaybe ) ~
+"@plylang/strings" ( length, split, startsWith, endsWith, stripPrefix, stripSuffix, contains, charAt, joinWith ) ~
+"@plylang/arrays" ( index, last, take, skip, zipWith ) ~
+"@plylang/map" ( Map, emptyMap, insert, lookup, union ) ~
+"@plylang/effect" ( catch, message ) ~
+
+'' A single parsed route path segment: literal static text, named parameter, or trailing rest capture.
+.Segment ( Static Str | Param Str | Rest Str ) ;
+
+'' Compiled route pattern represented as an ordered array of path Segments.
+.Pattern ( Array Segment ) -
+
+'' Percent-decodes a single URL path or form segment.
+.decodeSegment ( Str -- Str ) **
+.encodePart ( Str -- Str ) **
+
+'' A whole URI. A segment uses encodePart, which also encodes the slashes.
+.encodeUri ( Str -- Str ) **
+
+.identChar ( Str -- Bool ) [
+  dup "_" equal
+  [ drop true ]
+  [ dup "0" "9" rot between
+    [ drop true ]
+    [ dup "A" "Z" rot between
+      [ drop true ]
+      [ "a" "z" rot between ]
+      if ]
+    if ]
+  if
+] ::
+
+.stepped ( Str Num ( Maybe Str ) -- Bool ) [
+  _ _ Just ->
+    Just>> identChar
+    [ inc identFrom ]
+    [ drop2 false ]
+    if,
+  _ _ Nothing -> drop2 drop false
+] ::
+
+.identFrom ( Str Num -- Bool ) [
+  dup pick length lt
+  [ dup2 charAt stepped ]
+  [ drop2 true ]
+  if
+] ::
+
+.identStart ( Str -- Bool ) [
+  dup "_" equal
+  [ drop true ]
+  [ dup "A" "Z" rot between
+    [ drop true ]
+    [ "a" "z" rot between ]
+    if ]
+  if
+] ::
+
+.startsWell ( ( Maybe Str ) -- Bool ) [
+  Just -> Just>> identStart,
+  Nothing -> drop false
+] ::
+
+.identName ( Str -- Bool ) [
+  dup "" equal
+  [ drop false ]
+  [ dup 0 charAt startsWell
+    [ 1 identFrom ]
+    [ drop false ]
+    if ]
+  if
+] ::
+
+.filled ( Str -- Bool ) [ "" notEqual ] ::
+
+.pieces ( Str -- ( Array Str ) ) [
+  "/" split [ filled ] filter
+] ::
+
+.namedTail ( Str -- Segment ) [
+  dup "{.+}" stripSuffix
+  [ Just -> nip Just>> Rest,
+    Nothing -> drop Param ] call
+] ::
+
+.colonSegment ( Str -- Segment ) [
+  dup ":" stripPrefix
+  [ Just -> nip Just>> namedTail,
+    Nothing -> drop Static ] call
+] ::
+
+.asSegment ( Str -- Segment ) [
+  dup "*" equal
+  [ drop "*" Rest ]
+  [ colonSegment ]
+  if
+] ::
+
+.bracketed ( Str -- Bool ) [
+  dup "[[" startsWith
+  [ "]]" endsWith ]
+  [ drop false ]
+  if
+] ::
+
+.oldBracket ( Str -- Bool ) [
+  dup "[" startsWith
+  [ "]" endsWith ]
+  [ drop false ]
+  if
+] ::
+
+.isMarked ( Segment -- Bool ) [
+  Static -> Static>> bracketed,
+  _ -> drop false
+] ::
+
+.isOld ( Segment -- Bool ) [
+  Static -> Static>> oldBracket,
+  _ -> drop false
+] ::
+
+.asksOptional ( Segment -- Bool ) [
+  Param -> Param>> "?" endsWith,
+  Rest -> Rest>> "?" endsWith,
+  _ -> drop false
+] ::
+
+.asksBraces ( Str -- Bool ) [
+  dup "{" contains
+  [ drop true ]
+  [ "}" contains ]
+  if
+] ::
+
+.asksRegexp ( Segment -- Bool ) [
+  Param -> Param>> asksBraces,
+  Rest -> Rest>> asksBraces,
+  _ -> drop false
+] ::
+
+.namedWell ( Segment -- Bool ) [
+  Static -> drop true,
+  Param -> Param>> identName,
+  Rest ->
+    Rest>> dup "*" equal
+    [ drop true ]
+    [ identName ]
+    if
+] ::
+
+.restSegment ( Segment -- Bool ) [
+  Rest -> drop true,
+  _ -> drop false
+] ::
+
+.earlyRest ( Pattern -- Bool ) [
+  dup isEmpty
+  [ drop false ]
+  [ dup size dec take [ restSegment ] any ]
+  if
+] ::
+
+.say ( Str Str -- Str ) [
+  swap "route pattern " swap concat ": " concat swap concat
+] ::
+
+.checkRule ( Str Pattern Str ( Pattern -- Bool ) -- ( Maybe Str ) ) [
+  [ swap ] dip call
+  [ say Just ]
+  [ drop2 Nothing ]
+  if
+] ::
+
+.firstComplaint ( Str Pattern -- ( Maybe Str ) ) [
+  dup2 "[[lang]] is not a capture" [ [ isMarked ] any ] checkRule
+  dup isJust [ nip nip ] [
+    drop dup2 "a capture is :name, a tail is :name{.+} or *" [ [ isOld ] any ] checkRule
+    dup isJust [ nip nip ] [
+      drop dup2 ":name? is two routes" [ [ asksOptional ] any ] checkRule
+      dup isJust [ nip nip ] [
+        drop dup2 "a tail is :name{.+} or *" [ [ asksRegexp ] any ] checkRule
+        dup isJust [ nip nip ] [
+          drop dup2 "a rest segment must come last" [ earlyRest ] checkRule
+          dup isJust [ nip nip ] [
+            drop "a capture name is letters, digits, and underscores" [ [ namedWell ] all not ] checkRule
+          ] if
+        ] if
+      ] if
+    ] if
+  ] if
+] ::
+
+.parsed ( Pattern ( Maybe Str ) -- Pattern ) [
+  _ Just -> nip Just>> throw,
+  _ Nothing -> drop
+] ::
+
+'' The pattern, or the reason it is refused.
+.parsePattern ( Str -- Pattern ) [
+  dup pieces [ asSegment ] map
+  tuck firstComplaint
+  parsed
+] ::
+
+.capture ( Segment -- Bool ) [
+  Static -> drop false,
+  _ -> drop true
+] ::
+
+'' Returns true if a route pattern string contains any parameter or rest captures.
+.hasCaptures ( Str -- Bool ) [
+  parsePattern [ capture ] any
+] ::
+
+.partsOf ( Str -- ( Array Str ) ) [
+  pieces [ decodeSegment ] map
+] ::
+
+.paired ( Segment Str -- ( Maybe ( Map Str Str ) ) ) [
+  Static _ -> [ Static>> ] dip equal emptyMap whenMaybe,
+  Param _ -> [ emptyMap swap Param>> ] dip insert Just,
+  Rest _ -> [ emptyMap swap Rest>> ] dip insert Just
+] ::
+
+.accept ( ( Maybe ( Map Str Str ) ) ( Maybe ( Map Str Str ) ) -- ( Maybe ( Map Str Str ) ) ) [
+  Just Just -> [ Just>> ] bia union Just,
+  _ _ -> drop2 Nothing
+] ::
+
+.meetRow ( Pattern ( Array Str ) -- ( Maybe ( Map Str Str ) ) ) [
+  over size over size equal
+  [ [ paired ] zipWith emptyMap Just [ accept ] fold ]
+  [ drop2 Nothing ]
+  if
+] ::
+
+.fixedPattern ( Pattern -- Pattern ) [
+  dup size dec take
+] ::
+
+.restName ( Pattern -- Str ) [
+  last
+  [ Just -> Just>> [ Rest -> Rest>>, _ -> drop "*" ] call,
+    Nothing -> drop "*" ] call
+] ::
+
+.addTail ( ( Maybe ( Map Str Str ) ) Str ( Array Str ) -- ( Maybe ( Map Str Str ) ) ) [
+  Just _ _ -> [ Just>> ] dip2 "/" joinWith insert Just,
+  Nothing _ _ -> drop2 drop Nothing
+] ::
+
+.splitAt ( ( Array Str ) Num -- ( Array Str ) ( Array Str ) ) [
+  dup2 take unrot skip
+] ::
+
+.takeRest ( Pattern ( Array Str ) Num -- ( Maybe ( Map Str Str ) ) ) [
+  splitAt
+  rot dup restName
+  [ fixedPattern ] dip
+  rot swap
+  [ swap meetRow ] dip2
+  swap addTail
+] ::
+
+.matchRest ( Pattern ( Array Str ) -- ( Maybe ( Map Str Str ) ) ) [
+  over size dec
+  dup2 [ size ] dip lt not
+  [ takeRest ]
+  [ drop2 drop Nothing ]
+  if
+] ::
+
+.endsRest ( Pattern -- Bool ) [
+  last
+  [ Just -> Just>> restSegment,
+    Nothing -> drop false ] call
+] ::
+
+'' Matches a compiled Pattern against a URL pathname, returning captured parameters on success.
+.matchPattern ( Pattern Str -- ( Maybe ( Map Str Str ) ) ) [
+  partsOf
+  over endsRest
+  [ matchRest ]
+  [ meetRow ]
+  if
+] ::
+
+.precision ( Segment -- Num ) [
+  Static -> drop 2,
+  Param -> drop 1,
+  Rest -> drop 0
+] ::
+
+.precisionAt ( Pattern Num -- Num ) [
+  index
+  [ Just -> Just>> precision,
+    Nothing -> drop 0.5 ] call
+] ::
+
+'' LT when the lower pattern is the more exact one at this index.
+.orderAt ( Pattern Pattern Num -- Ordering ) [
+  dup rot swap precisionAt
+  swap rot swap precisionAt
+  compare
+] ::
+
+.longer ( Pattern Pattern -- Num ) [
+  [ size ] bia max
+] ::
+
+.stepOrder ( Pattern Pattern Num Num -- Ordering ) [
+  [ pick pick pick orderAt ] dip
+  swap dup EQ equal
+  [ drop swap inc swap orderFrom ]
+  [ nip nip nip nip ]
+  if
+] ::
+
+.orderFrom ( Pattern Pattern Num Num -- Ordering ) [
+  dup2 equal
+  [ drop2 drop2 EQ ]
+  [ stepOrder ]
+  if
+] ::
+
+'' The earlier pattern is the more exact one.
+.comparePatterns ( Pattern Pattern -- Ordering ) [
+  dup2 longer 0 swap orderFrom
+] ::
+"literalFirst" < "LT" > [
+  "/blog/new" parsePattern
+  "/blog/:slug" parsePattern
+  comparePatterns
+  show
+] ??
+
+.keptPart ( ( Maybe Str ) -- ( Maybe Str ) ) [
+  [ "" notEqual ] filter
+] ::
+
+.encodeRest ( Str -- Str ) [
+  "/" split [ encodePart ] map "/" joinWith
+] ::
+
+.hrefPart ( ( Map Str Str ) Segment -- ( Maybe Str ) ) [
+  _ Static -> nip Static>> Just,
+  _ Param -> Param>> lookup keptPart [ encodePart ] map,
+  _ Rest -> Rest>> lookup keptPart [ encodeRest ] map
+] ::
+
+.hrefJoin ( ( Maybe Str ) ( Maybe Str ) -- ( Maybe Str ) ) [
+  Just Just -> [ Just>> ] bia swap "/" concat swap concat Just,
+  _ _ -> drop2 Nothing
+] ::
+
+.hrefOnto ( ( Maybe Str ) Segment ( Map Str Str ) -- ( Maybe Str ) ) [
+  rot swapd [ hrefPart ] dip swap hrefJoin
+] ::
+
+.rooted ( ( Maybe Str ) -- ( Maybe Str ) ) [
+  Just -> Just>> dup "" equal [ drop "/" Just ] [ Just ] if,
+  Nothing ->
+] ::
+
+'' Instantiates a route pattern string with parameter values, URL-encoding captures; Nothing if any capture is missing or empty.
+.href ( Str ( Map Str Str ) -- ( Maybe Str ) ) [
+  [ hrefOnto ] cons
+  swap parsePattern "" Just rot fold
+  rooted
+] ::
+"linked" < "/blog/hello" > [
+  "/blog/:slug"
+  emptyMap "slug" "hello" insert
+  href "" fromMaybe
+] ??
+"linkedTail" < "/files/a/b" > [
+  "/files/:path{.+}"
+  emptyMap "path" "a/b" insert
+  href "" fromMaybe
+] ??
+
+'' A path that starts with a slash, and is not a host or a backslash.
+.openLocal ( Str -- ( Maybe Str ) ) [
+  dup "//" startsWith
+  [ drop Nothing ]
+  [ dup "\\" contains
+    [ drop Nothing ]
+    [ Just ]
+    if ]
+  if
+] ::
+
+'' Validates that a path is a safe local redirect target (starts with /, not //, and contains no backslashes).
+.safeLocalPath ( Str -- ( Maybe Str ) ) [
+  dup "/" startsWith
+  [ openLocal ]
+  [ drop Nothing ]
+  if
+] ::
+"local" < "/blog" > [ "/blog" safeLocalPath "" fromMaybe ] ??
+"remote" < "" > [ "//evil.test" safeLocalPath "" fromMaybe ] ??
+
+.atParam ( ( Maybe ( Map Str Str ) ) Str -- Str ) [
+  swap
+  [ Just -> Just>> swap lookup "?" fromMaybe,
+    Nothing -> drop2 "?" ] call
+] ::
+
+'' A capture comes back decoded.
+"slug" < "hello" > [
+  "/blog/:slug" parsePattern
+  "/blog/hello" matchPattern
+  "slug" atParam
+] ?
+
+"decoded" < "a b" > [
+  "/blog/:slug" parsePattern
+  "/blog/a%20b" matchPattern
+  "slug" atParam
+] ?
+
+'' Two captures stay in one map.
+"two" < "one/two" > [
+  "/a/:x/:y" parsePattern
+  "/a/one/two" matchPattern
+  dup "x" atParam
+  swap "y" atParam
+  "/" swap concat concat
+] ?
+
+"tail" < "a/b" > [
+  "/files/:path{.+}" parsePattern
+  "/files/a/b" matchPattern
+  "path" atParam
+] ?
+
+"marked" < "route pattern [[lang]]: [[lang]] is not a capture" > [
+  [ "[[lang]]" parsePattern drop "" ]
+  [ message ] catch
+] ?
+
+"early" < "route pattern /files/:path{.+}/next: a rest segment must come last" > [
+  [ "/files/:path{.+}/next" parsePattern drop "" ]
+  [ message ] catch
+] ?

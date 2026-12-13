@@ -1,0 +1,16 @@
+'' The channel of one request. On Node every request names the one process channel.
+'' On a worker that bound KIT_LIVE, the channel is that one object.
+'' A frame is a short POST. The page response does not carry the socket.
+'' Open sockets stay with the host. A frame sent while none is open is dropped. There is no log.
+
+( LiveBroker, liveChannel, broadcastRaw ) @
+
+"Http/Request" ( Bindings ) ~
+
+'' Opaque handle to the /live WebSocket broadcast broker for the current host.
+.LiveBroker () *
+
+'' Resolves the LiveBroker for the current request's platform Bindings.
+.liveChannel ( Bindings -- LiveBroker ) **
+'' Broadcasts a raw JSON frame string to all connected /live WebSocket clients.
+.broadcastRaw ( LiveBroker Str -- Unit ) **

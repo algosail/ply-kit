@@ -1,0 +1,376 @@
+'' Request dispatch pipeline: earlyHandlers -> state -> route lookup -> middleware -> layouts -> page/endpoint.
+
+( dispatch, toHandler ) @
+
+"@plylang/prelude" ( equal, map, of, chain, fold, any, elem, append, reverse ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing ) ~
+"@plylang/strings" ( joinWith ) ~
+"@plylang/map" ( Map, lookup, keys ) ~
+"@plylang/task" ( Task ) ~
+"@plylang/dom" ( Html ) ~
+"Route/App" ( App, EarlyHandler ) ~
+"Http/Request" ( Request, pathOf ) ~
+"Http/Context" ( Context, contextOf ) ~
+"Route" (
+  Route, Page, Endpoint, PageRoute, EndpointRoute, Layout, PageView, LayoutView,
+  routeId, ActionResult, Respond, Render
+) ~
+"Route/Table" ( RouteMatch, lookupRoute ) ~
+"Middleware" ( composeMiddleware ) ~
+"Http/Response" ( Response, html, errorResponse, withHeader, withStatus, redirectTo, stripBody, vary ) ~
+"Route/LoadResult" ( LoadResult, LoadOk, LoadRedirect, LoadError ) ~
+"Html/Document" ( renderDocument, Head, defaultHead, applyHeadPatch, HeadPatch, metaTag ) ~
+"Html/Render" ( renderHtml, fragmentHtml ) ~
+"Html/Fragment" ( requestedFragment, findFragment ) ~
+
+'' Layouts loaded so far, or a response that already ended the page.
+.Ready ( Ready ( Array LayoutView ) | Stopped Response ) ;
+
+.Pending ( s. Pending .app ( App s ) .context ( Context s ) ) ;
+
+.Drawing ( s. Drawing .page ( PageRoute s ) .app ( App s ) .context ( Context s ) ) ;
+
+.htmlStatus ( Str Num -- Response ) [ swap html swap withStatus ] ::
+
+.varyPart ( Response -- Response ) [ "kit-part" vary ] ::
+
+.hasLiveRoute ( ( App s ) -- Bool ) [
+  routes>> [ routeId "/live" equal ] any
+] ::
+
+.withLiveMeta ( Head ( App s ) -- Head ) [
+  hasLiveRoute
+  [ dup meta>> "kit-live" "1" metaTag append >>meta ]
+  [ ]
+  if
+] ::
+
+'' The whole document. Caches keep it apart from a fragment of the same address.
+.fullPage ( ( Html Unit ) Head Num -- Response ) [
+  [ [ renderHtml ] dip swap renderDocument ] dip htmlStatus varyPart
+] ::
+
+'' One fragment. The same walk, without the document around it.
+.fragmentPage ( ( Html Unit ) Num -- Response ) [
+  [ renderHtml fragmentHtml ] dip htmlStatus varyPart
+] ::
+
+.finishPage ( ( Html Unit ) ( Maybe ( Html Unit ) ) Head Num -- Response ) [
+  _ Just _ _ -> [ nip Just>> ] dip2 nip fragmentPage,
+  _ Nothing _ _ -> [ drop ] dip2 fullPage
+] ::
+
+'' Just name keeps that element when the view has it.
+'' Nothing, or a name the view does not have, renders the whole document.
+.fragmentOrWhole ( ( Html Unit ) ( Maybe Str ) -- ( Html Unit ) ( Maybe ( Html Unit ) ) ) [
+  _ Just -> Just>> over swap findFragment,
+  _ Nothing -> drop Nothing
+] ::
+
+.paged ( ( Html Unit ) ( Context s ) Head Num -- Response ) [
+  [ request>> requestedFragment fragmentOrWhole ] dip2
+  finishPage
+] ::
+
+'' The failure body, wrapped by the application head.
+.documented ( ( App s ) ( Context s ) ( Html Unit ) -- Str ) [
+  renderHtml
+  [ over [ swap head>> call defaultHead swap applyHeadPatch ] dip withLiveMeta ] dip
+  renderDocument
+] ::
+
+.errorDocument ( ( App s ) ( Context s ) Num Str -- Str ) [
+  [ dup2 ] dip2
+  [ swap error>> ] dip2
+  rot call
+  documented
+] ::
+
+.errorPageReply ( ( App s ) ( Context s ) Num Str -- Response ) [
+  over [ errorDocument ] dip htmlStatus
+] ::
+
+.missing ( ( App s ) ( Context s ) -- Response ) [
+  404 "no route" errorPageReply
+] ::
+
+.allowText ( ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- Str ) [
+  keys ", " joinWith
+] ::
+
+.missingMethod ( Str -- Response ) [
+  405 "method" errorResponse "allow" rot withHeader
+] ::
+
+.withMethod ( ( Array Str ) Str -- ( Array Str ) ) [
+  dup2 elem [ drop ] [ append ] if
+] ::
+
+.pageAllow ( ( Route s ) -- Str ) [
+  Page -> Page>> handlers>> keys "GET" withMethod "HEAD" withMethod ", " joinWith,
+  Endpoint -> Endpoint>> handlers>> allowText
+] ::
+
+.paintOne ( ( Html Unit ) LayoutView -- ( Html Unit ) ) [
+  wrap>> call
+] ::
+
+.paint ( ( Html Unit ) ( Array LayoutView ) -- ( Html Unit ) ) [
+  reverse swap [ paintOne ] fold
+] ::
+
+.coverOne ( Head LayoutView -- Head ) [
+  head>> applyHeadPatch
+] ::
+
+'' Layouts from the outside in. An inner field replaces an outer one.
+.laid ( Head ( Array LayoutView ) -- Head ) [
+  swap [ coverOne ] fold
+] ::
+
+.drawingHead ( ( Drawing s ) -- HeadPatch ) [
+  [ context>> ] [ app>> head>> ] bi call
+] ::
+
+.fullHeadView ( ( Drawing s ) ( Array LayoutView ) HeadPatch -- Head ) [
+  [ over drawingHead defaultHead swap applyHeadPatch swap laid ] dip
+  applyHeadPatch
+  swap app>> withLiveMeta
+] ::
+
+.finishPageView ( ( Array LayoutView ) ( Drawing s ) PageView -- ( Html Unit ) ( Context s ) Head ) [
+  pick over body>> swap paint
+  [ over context>> ] dip
+  [ head>> rot swap fullHeadView ] dip2
+  swap rot
+] ::
+
+.drawPageView ( ( Array LayoutView ) ( Drawing s ) PageView Num -- ( Task Response ) ) [
+  [ finishPageView ] dip paged of
+] ::
+
+.openPlacedView ( ( Array LayoutView ) ( Drawing s ) ( LoadResult PageView ) -- ( Task Response ) ) [
+  _ _ LoadOk -> LoadOk>> drawPageView,
+  _ _ LoadRedirect -> [ drop2 ] dip LoadRedirect>> swap redirectTo of,
+  _ _ LoadError ->
+    [ nip [ app>> ] [ context>> ] bi ] dip
+    LoadError>> errorPageReply of
+] ::
+
+.placedView ( ( LoadResult PageView ) ( Array LayoutView ) ( Drawing s ) -- ( Task Response ) ) [
+  rot openPlacedView
+] ::
+
+.openPlace ( ( Drawing s ) Ready -- ( Task Response ) ) [
+  _ Ready ->
+    Ready>> swap
+    dup [ context>> ] [ page>> render>> ] bi call
+    unrot [ placedView ] cons cons chain,
+  _ Stopped -> nip Stopped>> of
+] ::
+
+.placePage ( Ready ( Drawing s ) -- ( Task Response ) ) [ swap openPlace ] ::
+
+.openLoaded ( ( Array LayoutView ) ( Pending s ) ( LoadResult LayoutView ) -- ( Task Ready ) ) [
+  _ _ LoadOk -> nip LoadOk>> drop append Ready of,
+  _ _ LoadRedirect -> [ drop2 ] dip LoadRedirect>> swap redirectTo Stopped of,
+  _ _ LoadError ->
+    [ nip [ app>> ] [ context>> ] bi ] dip
+    LoadError>> errorPageReply Stopped of
+] ::
+
+.acceptLoaded ( ( LoadResult LayoutView ) ( Array LayoutView ) ( Pending s ) -- ( Task Ready ) ) [
+  rot openLoaded
+] ::
+
+.openTake ( ( Layout s ) ( Pending s ) Ready -- ( Task Ready ) ) [
+  _ _ Ready ->
+    Ready>>
+    [ dup [ context>> swap Layout>> call ] dip ] dip
+    swap [ acceptLoaded ] cons cons chain,
+  _ _ Stopped -> [ drop2 ] dip of
+] ::
+
+.takeLayout ( Ready ( Layout s ) ( Pending s ) -- ( Task Ready ) ) [ rot openTake ] ::
+
+.stepLayout ( ( Task Ready ) ( Layout s ) ( Pending s ) -- ( Task Ready ) ) [
+  [ takeLayout ] cons cons chain
+] ::
+
+.foldLayouts ( ( Array ( Layout s ) ) ( Pending s ) -- ( Task Ready ) ) [
+  <> Ready of swap [ stepLayout ] cons fold
+] ::
+
+.drawPage ( ( App s ) ( Context s ) ( PageRoute s ) -- ( Task Response ) ) [
+  dup layouts>>
+  [ unrot dup2 Pending ] dip
+  swap foldLayouts
+  [ Drawing ] dip
+  swap [ placePage ] cons chain
+] ::
+
+.draw ( ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) ) [
+  _ _ Page -> Page>> drawPage,
+  _ _ Endpoint -> drop missing of
+] ::
+
+.drawOrPost ( ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) ) [
+  over method>> "GET" equal
+  [ draw ]
+  [ [ drop2 ] dip pageAllow missingMethod of ]
+  if
+] ::
+
+'' An endpoint has no view. Page data from one is a failure.
+.endpointReply ( ( LoadResult a ) -- Response ) [
+  LoadOk -> drop 500 "an endpoint answered with page data" errorResponse,
+  LoadRedirect -> LoadRedirect>> swap redirectTo,
+  LoadError -> LoadError>> errorResponse
+] ::
+
+.endpointAction ( ActionResult -- Response ) [
+  Respond -> Respond>>,
+  Render -> Render>> endpointReply
+] ::
+
+.openRedrawView ( Ready ( Drawing s ) ( LoadResult PageView ) -- ( Task Response ) ) [
+  Ready _ _ -> [ Ready>> ] dip2 openPlacedView,
+  Stopped _ _ -> drop2 Stopped>> of
+] ::
+
+.redrawPageView ( ( LoadResult PageView ) ( App s ) ( Context s ) ( PageRoute s ) -- ( Task Response ) ) [
+  dup layouts>>
+  [ unrot dup2 Pending ] dip
+  swap foldLayouts
+  [ Drawing ] dip
+  unrot swap [ openRedrawView ] cons cons chain
+] ::
+
+.redrawView ( ( LoadResult PageView ) ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) ) [
+  _ _ _ Page -> Page>> redrawPageView,
+  _ _ _ Endpoint -> drop drop2 endpointReply of
+] ::
+
+.taken ( ActionResult ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) ) [
+  Respond _ _ _ -> drop2 drop Respond>> of,
+  Render _ _ _ -> [ Render>> ] dip3 redrawView
+] ::
+
+.runAction ( ( App s ) ( Context s ) ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Task Response ) ) [
+  pick swap call
+  [ [ taken ] cons cons cons ] dip swap chain
+] ::
+
+.headGet ( ( App s ) ( Context s ) ( Route s ) ( Maybe ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) ) [
+  _ _ _ Just -> Just>> runAction [ stripBody ] map,
+  _ _ _ Nothing -> drop draw [ stripBody ] map
+] ::
+
+.headOrDraw ( ( App s ) ( Context s ) ( Route s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) ) [
+  pick method>> "HEAD" equal
+  [ "GET" lookup headGet ]
+  [ drop drawOrPost ]
+  if
+] ::
+
+.choosePage (
+  ( App s ) ( Context s ) ( Route s )
+  ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) )
+  ( Maybe ( ( Context s ) -- ( Task ActionResult ) ) )
+  -- ( Task Response )
+) [
+  _ _ _ _ Just -> nip Just>> runAction,
+  _ _ _ _ Nothing -> drop headOrDraw
+] ::
+
+.pageMethod ( ( App s ) ( Context s ) ( Route s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) ) [
+  pick method>> over swap lookup choosePage
+] ::
+
+.chosen ( ( Context s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) ( Maybe ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) ) [
+  _ _ Just -> nip Just>> call [ endpointAction ] map,
+  _ _ Nothing -> drop nip allowText missingMethod of
+] ::
+
+.answerOn ( ( Context s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) ) [
+  over method>> over swap lookup chosen
+] ::
+
+.dispatchRoute ( ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) ) [
+  _ _ Endpoint -> [ nip ] dip Endpoint>> handlers>> answerOn,
+  _ _ Page -> dup Page>> handlers>> pageMethod
+] ::
+
+.claimed ( ( Context s ) ( RouteMatch s ) -- ( Context s ) ) [
+  dup params>> swapd >>params
+  swap route>> routeId >>routeId
+] ::
+
+.replyMatch ( ( App s ) ( Context s ) ( RouteMatch s ) -- ( Task Response ) ) [
+  dup route>> [ claimed ] dip dispatchRoute
+] ::
+
+.replyOf ( ( App s ) ( Context s ) ( Maybe ( RouteMatch s ) ) -- ( Task Response ) ) [
+  _ _ Nothing -> drop missing of,
+  _ _ Just -> Just>> replyMatch
+] ::
+
+.inner ( ( Context s ) ( App s ) ( Maybe ( RouteMatch s ) ) -- ( Task Response ) ) [
+  rot swap replyOf
+] ::
+
+.go ( ( App s ) ( Context s ) ( Maybe ( RouteMatch s ) ) -- ( Task Response ) ) [
+  pick middleware>> composeMiddleware
+  [ swap ] dip2
+  [ [ inner ] cons cons ] dip
+  call call
+] ::
+
+.fill ( Request s ( Maybe ( RouteMatch s ) ) -- ( Context s ) ) [
+  _ _ Nothing -> drop contextOf,
+  _ _ Just -> [ contextOf ] dip Just>> claimed
+] ::
+
+.aim ( Request s ( App s ) -- ( Task Response ) ) [
+  [ over pathOf ] dip
+  swap over routes>> swap lookupRoute
+  swap [ dup [ fill ] dip ] dip
+  unrot go
+] ::
+
+.continue ( s ( App s ) Request -- ( Task Response ) ) [ unrot aim ] ::
+
+'' State, then the route, then the middleware.
+.settled ( ( App s ) Request -- ( Task Response ) ) [
+  dup [ over state>> call ] dip
+  swap [ [ continue ] cons cons ] dip swap chain
+] ::
+
+.skipEarly ( ( Maybe Response ) Request EarlyHandler -- ( Task ( Maybe Response ) ) ) [
+  Just _ _ -> drop2 of,
+  Nothing _ _ -> [ drop ] dip2 call
+] ::
+
+.chainEarly ( ( Task ( Maybe Response ) ) EarlyHandler Request -- ( Task ( Maybe Response ) ) ) [
+  swap [ skipEarly ] cons cons chain
+] ::
+
+.askedEarly ( ( Array EarlyHandler ) Request -- ( Task ( Maybe Response ) ) ) [
+  [ chainEarly ] cons Nothing of swap fold
+] ::
+
+.resume ( ( Maybe Response ) Request ( App s ) -- ( Task Response ) ) [
+  Just _ _ -> drop2 Just>> of,
+  Nothing _ _ -> [ drop ] dip2 swap settled
+] ::
+
+'' Dispatches a Request through earlyHandlers, state, route lookup, middleware, and layouts.
+.dispatch ( ( App s ) Request -- ( Task Response ) ) [
+  dup2 [ earlyHandlers>> ] dip askedEarly
+  unrot swap [ resume ] cons cons chain
+] ::
+
+'' Converts an App into the request handler function a host calls for every request.
+.toHandler ( ( App s ) -- ( Request -- ( Task Response ) ) ) [
+  [ swap dispatch ] cons
+] ::

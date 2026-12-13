@@ -1,0 +1,72 @@
+'' One service. routes is the table. state reads each request into typed state s.
+'' middleware runs outermost first. earlyHandlers answer from the request alone, before state.
+'' error renders the failure body as Html Unit. head replaces fields of the document head.
+
+(
+  App, EarlyHandler,
+  application, applicationWith,
+  withMiddleware, withError, withAppHead, withEarlyHandlers
+) @
+
+"@plylang/prelude" ( concat, show, of ) ~
+"@plylang/maybe" ( Maybe ) ~
+"@plylang/task" ( Task ) ~
+"@plylang/dom" ( Html ) ~
+"@plylang/dom/Html" ( main_, p, text, child ) ~
+"Route" ( Route ) ~
+"Http/Request" ( Request ) ~
+"Http/Response" ( Response ) ~
+"Http/Context" ( Context ) ~
+"Middleware" ( Middleware ) ~
+"Route/Table" ( sortedRoutes ) ~
+"Html/Document" ( HeadPatch, noHead ) ~
+
+'' An early handler that inspects only the raw Request. Nothing means the request continues.
+.EarlyHandler ( Request -- ( Task ( Maybe Response ) ) ) -
+
+'' Complete Kit web application definition: routes, state builder, middleware, error view, head patch, and early handlers.
+.App ( s.
+  App
+    .routes ( Array ( Route s ) )
+    .state ( Request -- ( Task s ) )
+    .middleware ( Array ( Middleware s ) )
+    .error ( ( Context s ) Num Str -- ( Html Unit ) )
+    .head ( ( Context s ) -- HeadPatch )
+    .earlyHandlers ( Array EarlyHandler )
+) ;
+
+.unitState ( Request -- ( Task Unit ) ) [ drop unit of ] ::
+
+.errorText ( Num Str -- Str ) [
+  [ show ] dip " " swap concat concat
+] ::
+
+'' The default failure body. The document is wrapped around it.
+.errorPage ( ( Context s ) Num Str -- ( Html Unit ) ) [
+  [ drop ] dip2 errorText
+  main_ p rot text child
+] ::
+
+'' Builds an application with typed per-request state s.
+.applicationWith ( ( Array ( Route s ) ) ( Request -- ( Task s ) ) -- ( App s ) ) [
+  [ sortedRoutes ] dip
+  <>
+  [ errorPage ]
+  [ noHead ]
+  <>
+  App
+] ::
+
+'' Builds an application with no per-request state (Unit).
+.application ( ( Array ( Route Unit ) ) -- ( App Unit ) ) [
+  [ unitState ] applicationWith
+] ::
+
+'' Sets the middleware stack (outermost first) on an App.
+.withMiddleware ( ( App s ) ( Array ( Middleware s ) ) -- ( App s ) ) [ >>middleware ] ::
+'' Sets the custom error page renderer on an App.
+.withError ( ( App s ) ( ( Context s ) Num Str -- ( Html Unit ) ) -- ( App s ) ) [ >>error ] ::
+'' Sets the application-wide HeadPatch builder on an App.
+.withAppHead ( ( App s ) ( ( Context s ) -- HeadPatch ) -- ( App s ) ) [ >>head ] ::
+'' Sets early request handlers that run before state loading and routing on an App.
+.withEarlyHandlers ( ( App s ) ( Array EarlyHandler ) -- ( App s ) ) [ >>earlyHandlers ] ::

@@ -1,0 +1,47 @@
+'' Full-stack web framework for Ply: typed routes, pages, layouts, middleware, and live channels.
+'' Runtime-agnostic core barrel. Import platform adapters from their subpaths:
+''   @plylang/kit/Host/Node, @plylang/kit/Host/Worker, @plylang/kit/Client/Fetch,
+''   @plylang/kit/Static/Files, @plylang/kit/Static/Pages, @plylang/kit/Static/Store.
+
+"Http/Json" @
+"Http/Cookie" @
+"Http/Response" (
+  Bytes, Response,
+  body, bodyBytes, json, text, html, noContent, redirect, redirectTo, errorResponse,
+  withStatus, withHeader, withCookie, vary, statusOf, responseHeader, bodyOf
+) @
+"Http/Request" (
+  Request, Bindings,
+  methodOf, urlOf, pathOf, queryOf, requestHeaders, requestHeader, requestCookies,
+  clientOf, bindingsOf, readText, readJson
+) @
+"Http/Context" @
+"Route/Pattern" ( href, safeLocalPath, encodeUri ) @
+"Route/LoadResult" @
+"Route/Flow" @
+"Route" (
+  Route, Layout, PageView, LayoutView,
+  ActionResult, Respond, Render, renderView, renderPage, renderResult,
+  methodHandler, page, pageWith, pageFull, endpoint,
+  onMethod, onGet, onPost, onPut, onPatch, onDelete,
+  withHead, layout, layoutWith, staticRoute, paths
+) @
+"Route/App" @
+"Middleware" @
+"Middleware/Csp" @
+"Middleware/Csrf" @
+"Html/Document" @
+"Html/Island" @
+"Html/Fragment" ( fragment, swapTarget, appendTo, prependTo ) @
+"Live" (
+  LiveEvent, liveEvent, withEventType, withEventId, withRetry,
+  liveRoute, broadcast, invalidateFragment
+) @
+"Live/Sse" (
+  SseChannel, sseChannel, withHeartbeat, withReplay, sseRoute, publishSse, sendInvalidate
+) @
+"Static/Manifest" (
+  StaticManifest, emptyManifest, withAssetPrefix, withPrerenderedPages,
+  PrerenderResult, prerender, withPrerendered
+) @
+"Static/Feed" @

@@ -1,0 +1,187 @@
+'' Static asset directory configuration and serving. Node reads the directory; Workers use the asset prefix.
+
+(
+  StaticConfig, staticBase, immutableCache,
+  staticDir, withStaticPrefix, withCacheControl, withFileFilter, serveStatic
+) @
+
+"@plylang/prelude" ( concat, equal, notEqual, of, size, all ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
+"@plylang/strings" ( split, stripPrefix, endsWith, toLower, contains ) ~
+"@plylang/arrays" ( last ) ~
+"@plylang/map" ( Map, emptyMap, insert, lookup ) ~
+"@plylang/task" ( Task ) ~
+"Route/Pattern" ( decodeSegment ) ~
+"Http/Request" ( Request, pathOf, requestHeader ) ~
+"Http/Response" ( Bytes, Response, bodyBytes, noContent, withStatus, withHeader, errorResponse ) ~
+
+'' Static file serving configuration: disk directory, URL prefix, cache-control function, and file filter.
+.StaticConfig (
+  StaticConfig
+    .dir Str
+    .base Str
+    .cache ( Str -- Str )
+    .serves ( Str -- Bool )
+) ;
+
+.Read ( Read .etag Str .bytes Bytes ) ;
+
+.statRead ( Str Str -- ( Maybe Read ) ) **
+
+.safeSegment ( Str -- Bool ) [
+  dup "." equal
+  [ drop false ]
+  [ ".." notEqual ]
+  if
+] ::
+
+.usableName ( Str -- Bool ) [
+  dup "" equal
+  [ drop false ]
+  [ dup "\\" contains
+    [ drop false ]
+    [ "/" split [ safeSegment ] all ]
+    if ]
+  if
+] ::
+
+.readStatic ( Str Str -- ( Maybe Read ) ) [
+  decodeSegment dup usableName
+  [ statRead ]
+  [ drop2 Nothing ]
+  if
+] ::
+
+'' Default URL prefix for static assets.
+.staticBase ( -- Str ) [ "/static/" ] ::
+
+.fresh ( Str -- Str ) [ drop "no-cache" ] ::
+
+'' Immutable long-lived cache header for content-hashed assets.
+.immutableCache ( Str -- Str ) [ drop "public, max-age=31536000, immutable" ] ::
+
+.anyName ( Str -- Bool ) [ drop true ] ::
+
+.closed ( Str -- Str ) [
+  dup "/" endsWith
+  [ ] [ "/" concat ] if
+] ::
+
+'' Static directory served at /static/ with no-cache and all filenames allowed.
+.staticDir ( Str -- StaticConfig ) [ staticBase [ fresh ] [ anyName ] StaticConfig ] ::
+'' Sets the URL prefix (ensuring a trailing slash) on a StaticConfig.
+.withStaticPrefix ( StaticConfig Str -- StaticConfig ) [ closed >>base ] ::
+'' Sets the per-filename Cache-Control header builder on a StaticConfig.
+.withCacheControl ( StaticConfig ( Str -- Str ) -- StaticConfig ) [ >>cache ] ::
+'' Sets the filename allow-predicate on a StaticConfig.
+.withFileFilter ( StaticConfig ( Str -- Bool ) -- StaticConfig ) [ >>serves ] ::
+
+emptyMap
+"html" "text/html; charset=utf-8" insert
+"css" "text/css; charset=utf-8" insert
+"js" "text/javascript; charset=utf-8" insert
+"mjs" "text/javascript; charset=utf-8" insert
+"json" "application/json; charset=utf-8" insert
+"map" "application/json; charset=utf-8" insert
+"txt" "text/plain; charset=utf-8" insert
+"md" "text/markdown; charset=utf-8" insert
+"xml" "application/xml; charset=utf-8" insert
+"svg" "image/svg+xml" insert
+"png" "image/png" insert
+"jpg" "image/jpeg" insert
+"jpeg" "image/jpeg" insert
+"gif" "image/gif" insert
+"webp" "image/webp" insert
+"avif" "image/avif" insert
+"ico" "image/x-icon" insert
+"woff" "font/woff" insert
+"woff2" "font/woff2" insert
+"ttf" "font/ttf" insert
+"otf" "font/otf" insert
+"mp3" "audio/mpeg" insert
+"ogg" "audio/ogg" insert
+"wav" "audio/wav" insert
+"mp4" "video/mp4" insert
+"webm" "video/webm" insert
+"pdf" "application/pdf" insert
+"wasm" "application/wasm" insert
+"zip" "application/zip" insert
+.media ( Map Str Str ) :
+
+.extension ( Str -- Str ) [
+  "." split dup size 1 equal
+  [ drop "" ]
+  [ last "" fromMaybe ]
+  if
+  toLower
+] ::
+
+.mediaType ( Str -- Str ) [
+  extension media swap lookup "application/octet-stream" fromMaybe
+] ::
+
+.dressed ( Response Str Str -- Response ) [
+  [ "etag" swap withHeader ] dip
+  "cache-control" swap withHeader
+] ::
+
+.knownReply ( Str Str -- Response ) [
+  [ noContent 304 withStatus ] dip2 dressed
+] ::
+
+.freshReply ( Str Bytes Str Str -- Response ) [
+  [ bodyBytes ] dip2 dressed
+] ::
+
+.chooseFile ( Str Bytes Str Str ( Maybe Str ) -- Response ) [
+  _ _ _ _ Just ->
+    Just>> pick equal
+    [ [ drop2 ] dip2 knownReply ]
+    [ freshReply ]
+    if,
+  _ _ _ _ Nothing -> drop freshReply
+] ::
+
+.nameInfo ( StaticConfig Str -- Str Str ) [
+  dup2 swap cache>> call [ nip mediaType ] dip
+] ::
+
+.fileOk ( StaticConfig Str Request Read -- Response ) [
+  swap "if-none-match" requestHeader
+  [ [ nameInfo ] dip [ bytes>> ] [ etag>> ] bi rot ] dip
+  chooseFile
+] ::
+
+.notOurs ( -- ( Task ( Maybe Response ) ) ) [ Nothing of ] ::
+.ours ( Response -- ( Task ( Maybe Response ) ) ) [ Just of ] ::
+.missed ( Str -- ( Task ( Maybe Response ) ) ) [ 404 swap errorResponse Just of ] ::
+
+.sentFile ( StaticConfig Str Request ( Maybe Read ) -- ( Task ( Maybe Response ) ) ) [
+  _ _ _ Just -> Just>> fileOk ours,
+  _ _ _ Nothing -> drop2 nip missed
+] ::
+
+.offered ( StaticConfig Str Request -- ( Task ( Maybe Response ) ) ) [
+  [ dup2 swap dir>> swap readStatic ] dip swap sentFile
+] ::
+
+.answerName ( Request StaticConfig Str -- ( Task ( Maybe Response ) ) ) [
+  dup2 swap serves>> call
+  [ rot offered ]
+  [ drop2 pathOf missed ]
+  if
+] ::
+
+.chosen ( Request StaticConfig ( Maybe Str ) -- ( Task ( Maybe Response ) ) ) [
+  _ _ Just -> Just>> answerName,
+  _ _ Nothing -> drop2 drop notOurs
+] ::
+
+.serveFile ( Request StaticConfig -- ( Task ( Maybe Response ) ) ) [
+  over pathOf over base>> stripPrefix chosen
+] ::
+
+'' Early handler that serves static files under the configured prefix. Nothing when outside the prefix.
+.serveStatic ( StaticConfig -- ( Request -- ( Task ( Maybe Response ) ) ) ) [
+  [ serveFile ] cons
+] ::

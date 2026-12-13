@@ -1,0 +1,168 @@
+{
+  "name": "@plylang/kit",
+  "version": "1.0.0",
+  "license": "MIT",
+  "description": "Services and pages the server draws.",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "files": [
+    "bin",
+    "dist",
+    "foreign"
+  ],
+  "bin": {
+    "kit": "bin/kit.js"
+  },
+  "scripts": {
+    "build": "plylang build --exports",
+    "test": "plylang test && node --test test/*.test.mjs",
+    "doc": "plylang docs --out README.md"
+  },
+  "ply": {
+    "source": "src",
+    "foreign": "foreign",
+    "out": "dist",
+    "language": 2,
+    "entry": "Kit"
+  },
+  "dependencies": {
+    "@plylang/arrays": "1.0.0",
+    "@plylang/css": "1.0.0",
+    "@plylang/dom": "1.0.0",
+    "@plylang/effect": "1.0.0",
+    "@plylang/either": "1.0.0",
+    "@plylang/map": "1.0.0",
+    "@plylang/maybe": "1.0.0",
+    "@plylang/prelude": "2.0.0",
+    "@plylang/reactive": "1.0.0",
+    "@plylang/refs": "1.0.0",
+    "@plylang/strings": "1.0.0",
+    "@plylang/task": "1.0.0",
+    "esbuild": "^0.28.2"
+  },
+  "devDependencies": {
+    "@plylang/plylang": "^2.0.6"
+  },
+  "exports": {
+    ".": {
+      "ply": "./dist/Kit.d.ply",
+      "import": "./dist/Kit.js"
+    },
+    "./KitLive": {
+      "import": "./foreign/Live/KitLive.js"
+    },
+    "./Client/Fetch": {
+      "ply": "./dist/Client/Fetch.d.ply",
+      "import": "./dist/Client/Fetch.js"
+    },
+    "./Host/Node": {
+      "ply": "./dist/Host/Node.d.ply",
+      "import": "./dist/Host/Node.js"
+    },
+    "./Host/Worker": {
+      "ply": "./dist/Host/Worker.d.ply",
+      "import": "./dist/Host/Worker.js"
+    },
+    "./Html/Document": {
+      "ply": "./dist/Html/Document.d.ply",
+      "import": "./dist/Html/Document.js"
+    },
+    "./Html/Fragment": {
+      "ply": "./dist/Html/Fragment.d.ply",
+      "import": "./dist/Html/Fragment.js"
+    },
+    "./Html/Island": {
+      "ply": "./dist/Html/Island.d.ply",
+      "import": "./dist/Html/Island.js"
+    },
+    "./Http/Context": {
+      "ply": "./dist/Http/Context.d.ply",
+      "import": "./dist/Http/Context.js"
+    },
+    "./Http/Cookie": {
+      "ply": "./dist/Http/Cookie.d.ply",
+      "import": "./dist/Http/Cookie.js"
+    },
+    "./Http/Json": {
+      "ply": "./dist/Http/Json.d.ply",
+      "import": "./dist/Http/Json.js"
+    },
+    "./Http/Request": {
+      "ply": "./dist/Http/Request.d.ply",
+      "import": "./dist/Http/Request.js"
+    },
+    "./Http/Response": {
+      "ply": "./dist/Http/Response.d.ply",
+      "import": "./dist/Http/Response.js"
+    },
+    "./Live": {
+      "ply": "./dist/Live.d.ply",
+      "import": "./dist/Live.js"
+    },
+    "./Live/Sse": {
+      "ply": "./dist/Live/Sse.d.ply",
+      "import": "./dist/Live/Sse.js"
+    },
+    "./Middleware": {
+      "ply": "./dist/Middleware.d.ply",
+      "import": "./dist/Middleware.js"
+    },
+    "./Middleware/Csp": {
+      "ply": "./dist/Middleware/Csp.d.ply",
+      "import": "./dist/Middleware/Csp.js"
+    },
+    "./Middleware/Csrf": {
+      "ply": "./dist/Middleware/Csrf.d.ply",
+      "import": "./dist/Middleware/Csrf.js"
+    },
+    "./Route": {
+      "ply": "./dist/Route.d.ply",
+      "import": "./dist/Route.js"
+    },
+    "./Route/App": {
+      "ply": "./dist/Route/App.d.ply",
+      "import": "./dist/Route/App.js"
+    },
+    "./Route/Flow": {
+      "ply": "./dist/Route/Flow.d.ply",
+      "import": "./dist/Route/Flow.js"
+    },
+    "./Route/LoadResult": {
+      "ply": "./dist/Route/LoadResult.d.ply",
+      "import": "./dist/Route/LoadResult.js"
+    },
+    "./Route/Pattern": {
+      "ply": "./dist/Route/Pattern.d.ply",
+      "import": "./dist/Route/Pattern.js"
+    },
+    "./Static/Feed": {
+      "ply": "./dist/Static/Feed.d.ply",
+      "import": "./dist/Static/Feed.js"
+    },
+    "./Static/Files": {
+      "ply": "./dist/Static/Files.d.ply",
+      "import": "./dist/Static/Files.js"
+    },
+    "./Static/Manifest": {
+      "ply": "./dist/Static/Manifest.d.ply",
+      "import": "./dist/Static/Manifest.js"
+    },
+    "./Static/Pages": {
+      "ply": "./dist/Static/Pages.d.ply",
+      "import": "./dist/Static/Pages.js"
+    },
+    "./Static/Store": {
+      "ply": "./dist/Static/Store.d.ply",
+      "import": "./dist/Static/Store.js"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/algosail/ply-kit.git"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

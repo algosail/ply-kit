@@ -1,0 +1,145 @@
+'' A session cookie. Path /, httpOnly, secure, and SameSite lax, until a word changes one of those.
+
+(
+  SameSite, SameSiteLax, SameSiteStrict, SameSiteNone,
+  Cookie, cookie, withMaxAge, withCookiePath, allowJsCookie, allowHttpCookie, withSameSite,
+  expireCookie, serializeCookie,
+  signValue, verifyValue, signedCookie, verifySignedCookie
+) @
+
+"@plylang/prelude" ( concat, lt, dec, show, map, size ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
+"@plylang/arrays" ( take, last ) ~
+"@plylang/strings" ( split, joinWith, contains ) ~
+"@plylang/map" ( lookup ) ~
+"Http/Crypto" ( hmacSha256, timingEqual ) ~
+"Http/Request" ( Request, requestCookies ) ~
+
+'' SameSite attribute for an HTTP Set-Cookie header.
+.SameSite (
+  SameSiteLax
+  | SameSiteStrict
+  | SameSiteNone
+) ;
+
+.sameSiteText ( SameSite -- Str ) [
+  SameSiteLax -> drop "lax",
+  SameSiteStrict -> drop "strict",
+  SameSiteNone -> drop "none"
+] ::
+
+'' HTTP response cookie configuration for Set-Cookie headers.
+.Cookie (
+  Cookie
+    .name Str
+    .value Str
+    .path Str
+    .httpOnly Bool
+    .secure Bool
+    .sameSite SameSite
+    .maxAge ( Maybe Num )
+) ;
+
+'' Creates a Cookie with Path=/, HttpOnly, Secure, and SameSite=lax.
+.cookie ( Str Str -- Cookie ) [ "/" true true SameSiteLax Nothing Cookie ] ::
+
+'' Sets the Max-Age attribute (in seconds) on a Cookie.
+.withMaxAge ( Cookie Num -- Cookie ) [ Just >>maxAge ] ::
+'' Sets the Path attribute on a Cookie.
+.withCookiePath ( Cookie Str -- Cookie ) [ >>path ] ::
+'' Clears the HttpOnly flag so client-side JavaScript can read the cookie.
+.allowJsCookie ( Cookie -- Cookie ) [ false >>httpOnly ] ::
+'' Clears the Secure flag so the cookie may be sent over plain HTTP.
+.allowHttpCookie ( Cookie -- Cookie ) [ false >>secure ] ::
+'' Sets the SameSite policy on a Cookie.
+.withSameSite ( Cookie SameSite -- Cookie ) [ >>sameSite ] ::
+"strictSite" < true > [
+  "sid" "abc" cookie SameSiteStrict withSameSite serializeCookie "SameSite=strict" contains
+] ??
+'' Creates a cookie with an empty value and Max-Age=0 to delete it in the browser.
+.expireCookie ( Str -- Cookie ) [ "" cookie 0 withMaxAge ] ::
+
+.maxAgeText ( Num -- Str ) [ show "; Max-Age=" swap concat ] ::
+
+.flagText ( Str Bool Str -- Str ) [
+  unrot [ swap concat ] [ nip ] if
+] ::
+
+'' HMAC-SHA-256. The value and the signature sit in one string, separated by a dot.
+.signValue ( Str Str -- Str ) [
+  dup2 hmacSha256
+  [ nip "." concat ] dip concat
+] ::
+
+.splitSigned ( Str -- ( Maybe ( Array Str ) ) ) [
+  "." split dup size 2 lt
+  [ drop Nothing ]
+  [ Just ]
+  if
+] ::
+
+.verifyParts ( Str ( Array Str ) -- ( Maybe Str ) ) [
+  [ dup size dec take "." joinWith ] [ last "" fromMaybe ] bi
+  [ swap over hmacSha256 ] dip
+  timingEqual
+  [ Just ]
+  [ drop Nothing ]
+  if
+] ::
+
+'' The value, when the signature is ours. A broken one is empty.
+.verifyValue ( Str Str -- ( Maybe Str ) ) [
+  splitSigned
+  [ Just -> Just>> verifyParts,
+    Nothing -> drop2 Nothing ] call
+] ::
+"kept" < "abc" > [
+  "secret" "abc" signValue "secret" swap verifyValue "" fromMaybe
+] ??
+"other" < "" > [
+  "secret" "abc" signValue "other" swap verifyValue "" fromMaybe
+] ??
+
+'' The same cookie, with the value signed by this secret.
+.signedCookie ( Cookie Str -- Cookie ) [
+  swap dup value>> rot swap signValue >>value
+] ::
+"signed" < true > [
+  "sid" "abc" cookie "secret" signedCookie serializeCookie "HttpOnly" contains
+] ??
+
+.openedCookie ( Str ( Maybe Str ) -- ( Maybe Str ) ) [
+  _ Just -> Just>> verifyValue,
+  _ Nothing -> drop2 Nothing
+] ::
+
+'' The cookie of this name, synchronously verified with this secret.
+.verifySignedCookie ( Request Str Str -- ( Maybe Str ) ) [
+  unrot swap requestCookies swap lookup openedCookie
+] ::
+
+'' Serializes a Cookie into a Set-Cookie header value string.
+.serializeCookie ( Cookie -- Str ) [
+  dup name>> "=" concat
+  over value>> concat
+  "; Path=" concat
+  over path>> concat
+  over httpOnly>> "; HttpOnly" flagText
+  over secure>> "; Secure" flagText
+  "; SameSite=" concat
+  over sameSite>> sameSiteText concat
+  swap maxAge>> [ maxAgeText ] map "" fromMaybe concat
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+
+'' A dot in the value stays part of the value.
+"dotted" < "a.b" > [
+  "secret" "a.b" signValue "secret" swap verifyValue "" fromMaybe
+] ?
+
+'' A changed byte does not verify it.
+"changed" < "" > [
+  "secret" "abc" signValue "x" concat "secret" swap verifyValue "" fromMaybe
+] ?

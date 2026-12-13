@@ -1,0 +1,348 @@
+'' A response on the wire. Data is not one of these: by then the page is markup.
+'' cookies are the Set-Cookie lines. The host writes them as they are.
+
+(
+  Bytes, Response, TextResponse, Binary, Redirect, ErrorResponse, StreamResponse,
+  TextBody, BinaryBody, RedirectBody, ErrorBody, StreamBody,
+  WireResponse, WireText, WireBytes, WireStream, toWireResponse,
+  body, bodyBytes, json, text, html, noContent, redirect, redirectTo, errorResponse,
+  withStatus, withHeader, withCookie, vary, statusOf, responseHeader, bodyOf, stripBody, hasCookie
+) @
+
+"@plylang/prelude" ( concat, equal, show, elem, any, append ) ~
+"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
+"@plylang/strings" ( toLower, startsWith, contains ) ~
+"@plylang/map" ( Map, Entry, emptyMap, insert, lookup, member, toEntries, fromEntries ) ~
+"Http/Json" ( Json, emptyJson, strJson, strFromJson, insertJson ) ~
+"Live/Broker" ( ChannelId ) ~
+"Http/Cookie" ( Cookie, serializeCookie, cookie, withMaxAge, allowJsCookie, expireCookie ) ~
+"Route/Pattern" ( encodeUri ) ~
+"Html/Document" ( renderDocument, defaultHead, headTitle, applyHeadPatch ) ~
+"Html/Render" ( rawHtml ) ~
+
+'' Opaque binary byte buffer returned by binary HTTP responses.
+.Bytes () *
+
+'' Payload of a UTF-8 text HTTP response.
+.TextBody (
+  TextBody
+    .status Num
+    .headers ( Map Str Str )
+    .cookies ( Array Str )
+    .type Str
+    .body Str
+) ;
+
+'' Payload of a binary HTTP response.
+.BinaryBody (
+  BinaryBody
+    .status Num
+    .headers ( Map Str Str )
+    .cookies ( Array Str )
+    .type Str
+    .bytes Bytes
+) ;
+
+'' Payload of an HTTP redirect response.
+.RedirectBody (
+  RedirectBody
+    .status Num
+    .location Str
+    .headers ( Map Str Str )
+    .cookies ( Array Str )
+) ;
+
+'' Payload of a structured HTTP error response.
+.ErrorBody (
+  ErrorBody
+    .status Num
+    .message Str
+    .headers ( Map Str Str )
+    .cookies ( Array Str )
+) ;
+
+'' Payload of a streaming Server-Sent Events HTTP response.
+.StreamBody (
+  StreamBody
+    .status Num
+    .headers ( Map Str Str )
+    .cookies ( Array Str )
+    .heartbeatMs Num
+    .channelId ChannelId
+    .replayBody Str
+) ;
+
+'' HTTP response value produced by Kit handlers and middleware.
+.Response (
+  TextResponse TextBody
+  | Binary BinaryBody
+  | Redirect RedirectBody
+  | ErrorResponse ErrorBody
+  | StreamResponse StreamBody
+) ;
+
+'' The value the host writes. The type and the location are already headers. WireStream is the open channel.
+.WireResponse (
+  WireText
+    .status Num
+    .headers ( Array ( Entry Str Str ) )
+    .cookies ( Array Str )
+    .body Str
+  | WireBytes
+    .status Num
+    .headers ( Array ( Entry Str Str ) )
+    .cookies ( Array Str )
+    .bytes Bytes
+  | WireStream
+    .status Num
+    .headers ( Array ( Entry Str Str ) )
+    .cookies ( Array Str )
+    .heartbeatMs Num
+    .channelId ChannelId
+    .replayBody Str
+) ;
+
+.blank ( Num Str Str -- Response ) [
+  emptyMap <> swap2 TextBody TextResponse
+] ::
+
+'' Creates a 200 OK text Response with the given content-type and body string.
+.body ( Str Str -- Response ) [ 200 unrot blank ] ::
+
+'' Creates a 200 OK binary Response with the given content-type and Bytes payload.
+.bodyBytes ( Str Bytes -- Response ) [
+  [ 200 emptyMap <> ] dip2 BinaryBody Binary
+] ::
+
+'' Creates a 200 OK application/json Response serialized from a Json value.
+.json ( Json -- Response ) [
+  strFromJson "application/json; charset=utf-8" swap body
+] ::
+"asJson" < "\"hi\"" > [ "hi" strJson json bodyOf ] ??
+
+'' Creates a 200 OK text/plain Response.
+.text ( Str -- Response ) [ "text/plain; charset=utf-8" swap body ] ::
+"plain" < "200" > [ "hi" text statusOf show ] ??
+"plainBody" < "hi" > [ "hi" text bodyOf ] ??
+'' Creates a 200 OK text/html Response.
+.html ( Str -- Response ) [ "text/html; charset=utf-8" swap body ] ::
+
+'' Creates a 204 No Content Response with an empty body.
+.noContent ( -- Response ) [ 204 emptyMap <> "" "" TextBody TextResponse ] ::
+
+.redirectCode ( Num -- Num ) [
+  dup < 301 302 303 307 308 > swap elem
+  [ ] [ drop 303 ] if
+] ::
+
+'' Creates a redirect Response to the given location with the given status code (defaults to 303 if not a valid redirect code).
+.redirectTo ( Str Num -- Response ) [
+  redirectCode swap emptyMap <> RedirectBody Redirect
+] ::
+"permanent" < "301" > [ "/next" 301 redirectTo statusOf show ] ??
+
+'' Creates a 303 See Other redirect Response to the given location.
+.redirect ( Str -- Response ) [ 303 redirectTo ] ::
+"moved" < "303" > [ "/next" redirect statusOf show ] ??
+
+'' Creates an ErrorResponse with the given HTTP status code and message.
+.errorResponse ( Num Str -- Response ) [ emptyMap <> ErrorBody ErrorResponse ] ::
+"refused" < "no" > [ 400 "no" errorResponse bodyOf ] ??
+
+'' Sets the HTTP status code on a Response.
+.withStatus ( Response Num -- Response ) [
+  TextResponse _ -> [ TextResponse>> ] dip >>status TextResponse,
+  Binary _ -> [ Binary>> ] dip >>status Binary,
+  Redirect _ -> [ Redirect>> ] dip redirectCode >>status Redirect,
+  ErrorResponse _ -> [ ErrorResponse>> ] dip >>status ErrorResponse,
+  StreamResponse _ -> [ StreamResponse>> ] dip >>status StreamResponse
+] ::
+
+.headed ( Response Str Str -- Response ) [
+  TextResponse _ _ -> [ TextResponse>> dup headers>> ] dip2 insert >>headers TextResponse,
+  Binary _ _ -> [ Binary>> dup headers>> ] dip2 insert >>headers Binary,
+  Redirect _ _ -> [ Redirect>> dup headers>> ] dip2 insert >>headers Redirect,
+  ErrorResponse _ _ -> [ ErrorResponse>> dup headers>> ] dip2 insert >>headers ErrorResponse,
+  StreamResponse _ _ -> [ StreamResponse>> dup headers>> ] dip2 insert >>headers StreamResponse
+] ::
+
+'' Sets a header (lowercased name) on a Response.
+.withHeader ( Response Str Str -- Response ) [
+  swap toLower swap headed
+] ::
+"lowered" < "1" > [
+  "ok" text "X-A" "1" withHeader "x-a" responseHeader "" fromMaybe
+] ??
+
+.cookiesOf ( Response -- ( Array Str ) ) [
+  TextResponse -> TextResponse>> cookies>>,
+  Binary -> Binary>> cookies>>,
+  Redirect -> Redirect>> cookies>>,
+  ErrorResponse -> ErrorResponse>> cookies>>,
+  StreamResponse -> StreamResponse>> cookies>>
+] ::
+
+.holdsName ( Str Str -- Bool ) [
+  [ "=" concat ] dip startsWith
+] ::
+
+'' Returns true if the Response already sets a cookie with the given name.
+.hasCookie ( Response Str -- Bool ) [
+  swap cookiesOf swap [ holdsName ] cons any
+] ::
+
+.lined ( Response Str -- Response ) [
+  TextResponse _ -> [ TextResponse>> dup cookies>> ] dip append >>cookies TextResponse,
+  Binary _ -> [ Binary>> dup cookies>> ] dip append >>cookies Binary,
+  Redirect _ -> [ Redirect>> dup cookies>> ] dip append >>cookies Redirect,
+  ErrorResponse _ -> [ ErrorResponse>> dup cookies>> ] dip append >>cookies ErrorResponse,
+  StreamResponse _ -> [ StreamResponse>> dup cookies>> ] dip append >>cookies StreamResponse
+] ::
+
+'' Appends a serialized Set-Cookie header to a Response.
+.withCookie ( Response Cookie -- Response ) [
+  serializeCookie lined
+] ::
+"held" < true > [
+  "ok" text "sid" "abc" cookie withCookie "sid" hasCookie
+] ??
+
+.varyText ( ( Maybe Str ) Str -- Str ) [
+  Just _ -> [ Just>> ", " concat ] dip concat,
+  Nothing _ -> nip
+] ::
+
+'' Appends a header name to the Response Vary header.
+.vary ( Response Str -- Response ) [
+  over "vary" responseHeader swap varyText "vary" swap withHeader
+] ::
+"varied" < "accept, en" > [
+  "ok" text "accept" vary "en" vary "vary" responseHeader "" fromMaybe
+] ??
+
+'' Returns the HTTP status code of a Response.
+.statusOf ( Response -- Num ) [
+  TextResponse -> TextResponse>> status>>,
+  Binary -> Binary>> status>>,
+  Redirect -> Redirect>> status>>,
+  ErrorResponse -> ErrorResponse>> status>>,
+  StreamResponse -> StreamResponse>> status>>
+] ::
+
+.headersOf ( Response -- ( Map Str Str ) ) [
+  TextResponse -> TextResponse>> headers>>,
+  Binary -> Binary>> headers>>,
+  Redirect -> Redirect>> headers>>,
+  ErrorResponse -> ErrorResponse>> headers>>,
+  StreamResponse -> StreamResponse>> headers>>
+] ::
+
+'' Looks up a response header by name (case-insensitive).
+.responseHeader ( Response Str -- ( Maybe Str ) ) [
+  toLower swap headersOf swap lookup
+] ::
+
+'' Extracts the text body, redirect location, or error message from a Response (empty for binary/stream).
+.bodyOf ( Response -- Str ) [
+  TextResponse -> TextResponse>> body>>,
+  Binary -> drop "",
+  Redirect -> Redirect>> location>>,
+  ErrorResponse -> ErrorResponse>> message>>,
+  StreamResponse -> drop ""
+] ::
+
+'' A HEAD response keeps the headers and sends no body.
+'' An open stream becomes an empty document of the same status. No listener is attached.
+.stripBody ( Response -- Response ) [
+  TextResponse -> TextResponse>> "" >>body TextResponse,
+  Binary -> Binary>> BinaryBody>> drop "" TextBody TextResponse,
+  StreamResponse ->
+    StreamResponse>> [ status>> ] [ headers>> ] [ cookies>> ] tri
+    "text/event-stream; charset=utf-8" "" TextBody TextResponse,
+  Redirect -> ,
+  ErrorResponse ->
+] ::
+"head" < "" > [ "ok" text stripBody bodyOf ] ??
+
+.typedHeaders ( ( Map Str Str ) Str -- ( Map Str Str ) ) [
+  dup "" equal
+  [ drop ]
+  [ "content-type" swap insert ]
+  if
+] ::
+
+.locatedHeaders ( ( Map Str Str ) Str -- ( Map Str Str ) ) [
+  encodeUri "location" swap insert
+] ::
+
+.channelHeaders ( ( Map Str Str ) -- ( Map Str Str ) ) [
+  dup "content-type" member
+  [ ]
+  [ "content-type" "text/event-stream; charset=utf-8" insert ]
+  if
+] ::
+
+.errorText ( Str -- Str ) [
+  emptyJson "error" rot strJson insertJson strFromJson
+] ::
+
+'' Headers carry the type and the location. The host writes the bytes and the stream.
+.toWireResponse ( Response -- WireResponse ) [
+  TextResponse ->
+    TextResponse>> TextBody>>
+    [ swap ] dip
+    [ [ typedHeaders toEntries ] dip ] dip
+    WireText,
+  Binary ->
+    Binary>> BinaryBody>>
+    [ swap ] dip
+    [ [ typedHeaders toEntries ] dip ] dip
+    WireBytes,
+  Redirect ->
+    Redirect>> RedirectBody>>
+    [ swap locatedHeaders toEntries ] dip
+    "" WireText,
+  ErrorResponse ->
+    ErrorResponse>> ErrorBody>>
+    rot
+    [ [ "application/json; charset=utf-8" typedHeaders toEntries ] dip ] dip
+    errorText WireText,
+  StreamResponse ->
+    StreamResponse>> StreamBody>>
+    [ [ channelHeaders toEntries ] dip2 ] dip2
+    WireStream
+] ::
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+
+.wireBody ( WireResponse -- Str ) [
+  WireText -> WireText>> [ drop2 drop ] dip,
+  WireBytes -> drop "",
+  WireStream -> drop ""
+] ::
+
+.wireHeader ( WireResponse Str -- Str ) [
+  swap
+  [ WireText -> WireText>> drop2 nip fromEntries swap lookup "" fromMaybe,
+    WireBytes -> WireBytes>> drop2 nip fromEntries swap lookup "" fromMaybe,
+    WireStream -> drop2 "" ] call
+] ::
+
+"session" < "sid=abc; Path=/; HttpOnly; Secure; SameSite=lax" > [ "sid" "abc" cookie serializeCookie ] ?
+"aged" < "sid=abc; Path=/; HttpOnly; Secure; SameSite=lax; Max-Age=60" > [ "sid" "abc" cookie 60 withMaxAge serializeCookie ] ?
+"script" < "sid=abc; Path=/; Secure; SameSite=lax" > [ "sid" "abc" cookie allowJsCookie serializeCookie ] ?
+"gone" < "sid=; Path=/; HttpOnly; Secure; SameSite=lax; Max-Age=0" > [ "sid" expireCookie serializeCookie ] ?
+
+"page" < true > [
+  defaultHead "A < B" headTitle applyHeadPatch "<p>hi</p>" rawHtml renderDocument "A &lt; B" contains
+] ?
+
+'' The type moves onto the header the host writes.
+"typedPlain" < "text/plain; charset=utf-8" > [ "hi" text toWireResponse "content-type" wireHeader ] ?
+
+'' An error response is the JSON the host used to build itself.
+"refusedBody" < "{\"error\":\"nope\"}" > [ 403 "nope" errorResponse toWireResponse wireBody ] ?
+
+'' A space in the location is encoded before the host sees it.
+"spacedLocation" < "/a%20b" > [ "/a b" redirect toWireResponse "location" wireHeader ] ?
