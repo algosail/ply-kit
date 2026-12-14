@@ -1,78 +1,94 @@
 '' JSON the host already understands. A record, a list, a string, a number, a bool, or null.
 
-(
-  Json, jsonFromStr, strFromJson, emptyJson, strJson, numJson, boolJson, nullJson,
-  arrayJson, arrayOfJson, entriesOfJson, atJson, strOfJson, numOfJson, boolOfJson, isNullJson, insertJson,
-  putStr, putNum, putBool, strAt, maybeStrAt, numAt, boolAt, boolNumAt
-) @
-
-"@plylang/prelude" ( chain, equal, not ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
-"@plylang/map" ( Entry ) ~
+.use "@plylang/prelude" chain equal not ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
+.use "@plylang/map" Entry ;
 
 '' Opaque host JSON value (object, array, string, number, boolean, or null).
-.Json () *
+..foreign Json ;
 
 '' Parses a JSON string, returning Nothing if parsing fails.
-.jsonFromStr ( Str -- ( Maybe Json ) ) **
+..foreign jsonFromStr ( Str -- ( Maybe Json ) ) ;
+
 '' Serializes a Json value to a JSON string.
-.strFromJson ( Json -- Str ) **
+..foreign strFromJson ( Json -- Str ) ;
+
 '' Returns an empty JSON object ({}).
-.emptyJson ( -- Json ) **
+..foreign emptyJson ( -- Json ) ;
+
 '' Wraps a string as a Json value.
-.strJson ( Str -- Json ) **
+..foreign strJson ( Str -- Json ) ;
+
 '' Wraps a number as a Json value.
-.numJson ( Num -- Json ) **
+..foreign numJson ( Num -- Json ) ;
+
 '' Wraps a boolean as a Json value.
-.boolJson ( Bool -- Json ) **
+..foreign boolJson ( Bool -- Json ) ;
+
 '' Returns the JSON null value.
-.nullJson ( -- Json ) **
+..foreign nullJson ( -- Json ) ;
+
 '' Wraps an array of Json values as a JSON array.
-.arrayJson ( ( Array Json ) -- Json ) **
+..foreign arrayJson ( ( Array Json ) -- Json ) ;
+
 '' Extracts the elements of a JSON array (empty array if not a JSON array).
-.arrayOfJson ( Json -- ( Array Json ) ) **
+..foreign arrayOfJson ( Json -- ( Array Json ) ) ;
+
 '' Extracts key/value entries of a JSON object (empty array if not a JSON object).
-.entriesOfJson ( Json -- ( Array ( Entry Str Json ) ) ) **
+..foreign entriesOfJson ( Json -- ( Array ( Entry Str Json ) ) ) ;
+
 '' Looks up a field by key on a JSON object.
-.atJson ( Json Str -- ( Maybe Json ) ) **
+..foreign atJson ( Json Str -- ( Maybe Json ) ) ;
+
 '' Extracts a string if the Json value is a JSON string.
-.strOfJson ( Json -- ( Maybe Str ) ) **
+..foreign strOfJson ( Json -- ( Maybe Str ) ) ;
+
 '' Extracts a number if the Json value is a JSON number.
-.numOfJson ( Json -- ( Maybe Num ) ) **
+..foreign numOfJson ( Json -- ( Maybe Num ) ) ;
+
 '' Extracts a boolean if the Json value is a JSON boolean.
-.boolOfJson ( Json -- ( Maybe Bool ) ) **
+..foreign boolOfJson ( Json -- ( Maybe Bool ) ) ;
+
 '' Returns true if the Json value is JSON null.
-.isNullJson ( Json -- Bool ) **
+..foreign isNullJson ( Json -- Bool ) ;
+
 '' Returns a new JSON object with the given key set to the given Json value.
-.insertJson ( Json Str Json -- Json ) **
+..foreign insertJson ( Json Str Json -- Json ) ;
 
 '' Sets a string property on a JSON object.
-.putStr ( Json Str Str -- Json ) [ strJson insertJson ] ::
+..def putStr ( Json Str Str -- Json ) strJson insertJson ;
+
 '' Sets a numeric property on a JSON object.
-.putNum ( Json Str Num -- Json ) [ numJson insertJson ] ::
+..def putNum ( Json Str Num -- Json ) numJson insertJson ;
+
 '' Sets a boolean property on a JSON object.
-.putBool ( Json Str Bool -- Json ) [ boolJson insertJson ] ::
+..def putBool ( Json Str Bool -- Json ) boolJson insertJson ;
 
 '' Reads a string property from a JSON object, defaulting to "".
-.strAt ( Json Str -- Str ) [ atJson [ strOfJson ] chain "" fromMaybe ] ::
-"strAtReads" < "ada" > [ emptyJson "name" "ada" putStr "name" strAt ] ??
+..def strAt ( Json Str -- Str ) atJson [ strOfJson ] chain "" fromMaybe ;
 
-.nonEmptyStr ( Str -- ( Maybe Str ) ) [
-  dup "" equal [ drop Nothing ] [ Just ] if
-] ::
+.example "strAtReads" < "ada" > emptyJson "name" "ada" putStr "name" strAt ;
+
+.def nonEmptyStr ( Str -- ( Maybe Str ) ) dup "" equal [ drop Nothing ] [ Just ] if ;
 
 '' Reads a non-empty string property from a JSON object, returning Nothing if absent, null, or "".
-.maybeStrAt ( Json Str -- ( Maybe Str ) ) [
+..def maybeStrAt ( Json Str -- ( Maybe Str ) )
   atJson [ strOfJson ] chain [ nonEmptyStr ] chain
-] ::
-"maybeStrAtEmpty" < "" > [ emptyJson "bio" "" putStr "bio" maybeStrAt "" fromMaybe ] ??
-"maybeStrAtPresent" < "hi" > [ emptyJson "bio" "hi" putStr "bio" maybeStrAt "" fromMaybe ] ??
+;
+
+.example "maybeStrAtEmpty" < "" > emptyJson "bio" "" putStr "bio" maybeStrAt "" fromMaybe ;
+
+.example "maybeStrAtPresent" < "hi" > emptyJson "bio" "hi" putStr "bio" maybeStrAt "" fromMaybe ;
 
 '' Reads a numeric property from a JSON object, defaulting to 0.
-.numAt ( Json Str -- Num ) [ atJson [ numOfJson ] chain 0 fromMaybe ] ::
+..def numAt ( Json Str -- Num ) atJson [ numOfJson ] chain 0 fromMaybe ;
+
 '' Reads a boolean property from a JSON object, defaulting to false.
-.boolAt ( Json Str -- Bool ) [ atJson [ boolOfJson ] chain false fromMaybe ] ::
+..def boolAt ( Json Str -- Bool ) atJson [ boolOfJson ] chain false fromMaybe ;
+
 '' Reads a SQLite-style numeric boolean (0 = false, non-zero = true) from a JSON object.
-.boolNumAt ( Json Str -- Bool ) [ numAt 0 equal not ] ::
-"boolNumAtOne" < true > [ emptyJson "private" 1 putNum "private" boolNumAt ] ??
-"boolNumAtZero" < false > [ emptyJson "private" 0 putNum "private" boolNumAt ] ??
+..def boolNumAt ( Json Str -- Bool ) numAt 0 equal not ;
+
+.example "boolNumAtOne" < true > emptyJson "private" 1 putNum "private" boolNumAt ;
+
+.example "boolNumAtZero" < false > emptyJson "private" 0 putNum "private" boolNumAt ;

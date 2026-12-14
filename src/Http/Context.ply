@@ -3,92 +3,68 @@
 '' On a worker that bound KIT_LIVE it is that object.
 '' env is the platform bindings. On Node the map is empty.
 
-(
-  Context, contextOf,
-  param, paramOr, queryParam, queryOr,
-  reqHeader, reqCookie,
-  readBodyForm, readBodyJson, readBodyText
-) @
-
-"@plylang/maybe" ( Maybe, fromMaybe ) ~
-"@plylang/either" ( Either ) ~
-"@plylang/map" ( Map, emptyMap, lookup ) ~
-"@plylang/task" ( Task ) ~
-"Http/Json" ( Json ) ~
-"Live/Channel" ( LiveBroker, liveChannel ) ~
-"Http/Request" (
-  Request, Bindings, methodOf, urlOf, pathOf, queryOf, requestHeaders, requestCookies,
-  requestHeader, clientOf, bindingsOf, readText, readJson, readForm .readRequestForm
-) ~
+.use "@plylang/maybe" Maybe fromMaybe ;
+.use "@plylang/either" Either ;
+.use "@plylang/map" Map emptyMap lookup ;
+.use "@plylang/task" Task ;
+.use "Http/Json" Json ;
+.use "Live/Channel" LiveBroker liveChannel ;
+.use "Http/Request"
+  Request Bindings methodOf urlOf pathOf queryOf requestHeaders requestCookies requestHeader
+  clientOf bindingsOf readText readJson readForm .readRequestForm
+;
 
 '' Per-request context passed to route loaders, views, actions, and middleware.
-.Context ( s.
-  Context
-    .method Str
-    .url Str
-    .path Str
-    .params ( Map Str Str )
-    .query ( Map Str Str )
-    .headers ( Map Str Str )
-    .cookies ( Map Str Str )
-    .request Request
-    .routeId Str
-    .state s
-    .client ( Maybe Str )
-    .live LiveBroker
-    .env Bindings
-) ;
+..data Context s
+  .method Str
+  .url Str
+  .path Str
+  .params (Map Str Str)
+  .query (Map Str Str)
+  .headers (Map Str Str)
+  .cookies (Map Str Str)
+  .request Request
+  .routeId Str
+  .state s
+  .client (Maybe Str)
+  .live LiveBroker
+  .env Bindings
+;
 
 '' Constructs a Context from a Request and initial application state.
-.contextOf ( Request s -- ( Context s ) ) [
+..def contextOf ( Request s -- ( Context s ) )
   [ [ [ methodOf ] [ urlOf ] [ pathOf ] tri emptyMap ] keep ] dip
   [ [ [ queryOf ] [ requestHeaders ] [ requestCookies ] tri ] keep ] dip
   over [ "" swap ] dip
   [ clientOf ] [ bindingsOf liveChannel ] [ bindingsOf ] tri
   Context
-] ::
+;
 
 '' Looks up a captured route parameter by name.
-.param ( ( Context s ) Str -- ( Maybe Str ) ) [
-  [ params>> ] dip lookup
-] ::
+..def param ( ( Context s ) Str -- ( Maybe Str ) ) [ params>> ] dip lookup ;
 
 '' Looks up a captured route parameter by name, falling back to a default string.
-.paramOr ( ( Context s ) Str Str -- Str ) [
-  [ param ] dip fromMaybe
-] ::
+..def paramOr ( ( Context s ) Str Str -- Str ) [ param ] dip fromMaybe ;
 
 '' Looks up a URL query parameter by name.
-.queryParam ( ( Context s ) Str -- ( Maybe Str ) ) [
-  [ query>> ] dip lookup
-] ::
+..def queryParam ( ( Context s ) Str -- ( Maybe Str ) ) [ query>> ] dip lookup ;
 
 '' Looks up a URL query parameter by name, falling back to a default string.
-.queryOr ( ( Context s ) Str Str -- Str ) [
-  [ queryParam ] dip fromMaybe
-] ::
+..def queryOr ( ( Context s ) Str Str -- Str ) [ queryParam ] dip fromMaybe ;
 
 '' Looks up a request header by name (case-insensitive).
-.reqHeader ( ( Context s ) Str -- ( Maybe Str ) ) [
-  [ request>> ] dip requestHeader
-] ::
+..def reqHeader ( ( Context s ) Str -- ( Maybe Str ) ) [ request>> ] dip requestHeader ;
 
 '' Looks up a request cookie by name.
-.reqCookie ( ( Context s ) Str -- ( Maybe Str ) ) [
-  [ cookies>> ] dip lookup
-] ::
+..def reqCookie ( ( Context s ) Str -- ( Maybe Str ) ) [ cookies>> ] dip lookup ;
 
 '' Reads and parses the request body as application/x-www-form-urlencoded fields.
-.readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) ) [
+..def readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) )
   request>> readRequestForm
-] ::
+;
 
 '' Reads and parses the request body as JSON.
-.readBodyJson ( ( Context s ) -- ( Task ( Either Str Json ) ) ) [
-  request>> readJson
-] ::
+..def readBodyJson ( ( Context s ) -- ( Task ( Either Str Json ) ) ) request>> readJson ;
 
 '' Reads the request body as UTF-8 text.
-.readBodyText ( ( Context s ) -- ( Task ( Either Str Str ) ) ) [
-  request>> readText
-] ::
+..def readBodyText ( ( Context s ) -- ( Task ( Either Str Str ) ) ) request>> readText ;

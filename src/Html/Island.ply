@@ -1,25 +1,21 @@
 '' The boundary the page holds. The module path is the island.
 '' data-props is written first, then data-island, on the view the author built.
 
-( island ) @
-
-"@plylang/prelude" ( concat ) ~
-"@plylang/dom" ( HasAttr, attr ) ~
+.use "@plylang/prelude" concat ;
+.use "@plylang/dom" HasAttr attr ;
 
 '' { "url", "data" }. data is the value the island starts from.
-.propsText ( a Str -- Str ) **
+.foreign propsText ( a Str -- Str ) ;
 
 '' The module path is `/_kit/app/dist/<module>.js`.
-.moduleUrl ( Str -- Str ) [
-  "/_kit/app/dist/" swap concat ".js" concat
-] ::
+.def moduleUrl ( Str -- Str ) "/_kit/app/dist/" swap concat ".js" concat ;
 
 '' The value under, the view, and the module path on top.
 '' data-props is written first. data-island keeps the module path.
-.island ( HasAttr a => b a Str -- a ) [
+..def island ( HasAttr a => b a Str -- a )
   swapd
   dup moduleUrl
   rot swap propsText
   rot "data-props" rot attr
   "data-island" rot attr
-] ::
+;

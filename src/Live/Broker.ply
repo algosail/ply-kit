@@ -1,12 +1,11 @@
 '' The host's identifier for one open SSE channel.
 '' Copies of a channel hold this id. The host keeps the listeners under it.
 
-( ChannelId, newChannelId, publishEvent ) @
-
 '' Opaque host identifier for an SSE broadcast channel.
-.ChannelId () *
+..foreign ChannelId ;
 
 '' Allocates a new unique ChannelId on the host.
-.newChannelId ( -- ChannelId ) **
+..foreign newChannelId ( -- ChannelId ) ;
+
 '' Publishes a formatted SSE event payload to all listeners subscribed to a ChannelId.
-.publishEvent ( ChannelId Str -- ) **
+..foreign publishEvent ( ChannelId Str -- ) ;

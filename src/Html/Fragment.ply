@@ -3,33 +3,28 @@
 '' replace is the default, so swapTarget writes no mode. appendTo and prependTo write data-kit-mode.
 '' The request header kit-part asks for that fragment. The browser swaps the node.
 
-(
-  fragment, swapTarget, appendTo, prependTo,
-  requestedFragment, renderFragment, findFragment, isValidFragmentName
-) @
-
-"@plylang/prelude" ( equal, lt, between, inc, map, filter ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing ) ~
-"@plylang/strings" ( length, contains, charAt ) ~
-"@plylang/map" ( emptyMap, insert ) ~
-"@plylang/dom" ( Html, HasAttr, findByAttr, render ) ~
-"@plylang/dom/Html" ( attr, p, div, a, form, text, child ) ~
-"Http/Request" ( Request, requestHeader, requestOf ) ~
+.use "@plylang/prelude" equal lt between inc map filter ;
+.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/strings" length contains charAt ;
+.use "@plylang/map" emptyMap insert ;
+.use "@plylang/dom" Html HasAttr findByAttr render ;
+.use "@plylang/dom/Html" attr p div a form text child ;
+.use "Http/Request" Request requestHeader requestOf ;
 
 '' Letters, digits, _, and -.
-.partAlphabet ( -- Str ) [
+.def partAlphabet ( -- Str )
   "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
-] ::
+;
 
-.partChar ( Str -- Bool ) [ partAlphabet swap contains ] ::
+.def partChar ( Str -- Bool ) partAlphabet swap contains ;
 
-.charOk ( ( Maybe Str ) -- Bool ) [
+.def charOk ( ( Maybe Str ) -- Bool )
   Just -> Just>> partChar,
   Nothing -> drop false
-] ::
+;
 
 '' True when every character from this index is a fragment name character.
-.partFrom ( Str Num -- Bool ) [
+.def partFrom ( Str Num -- Bool )
   dup pick length lt
   [ dup2 charAt charOk
     [ inc partFrom ]
@@ -37,104 +32,100 @@
     if ]
   [ drop2 true ]
   if
-] ::
+;
 
 '' A fragment name the header and attributes will accept.
-.isValidFragmentName ( Str -- Bool ) [
+..def isValidFragmentName ( Str -- Bool )
   dup length 1 64 between
   [ 0 partFrom ]
   [ drop false ]
   if
-] ::
-"named" < true > [ "note" isValidFragmentName ] ??
-"spaced" < false > [ "a b" isValidFragmentName ] ??
+;
+
+.example "named" < true > "note" isValidFragmentName ;
+
+.example "spaced" < false > "a b" isValidFragmentName ;
 
 '' The element named by data-kit-part. The element is checked before its children.
-.findFragment ( ( Html v ) Str -- ( Maybe ( Html Unit ) ) ) [
+..def findFragment ( ( Html v ) Str -- ( Maybe ( Html Unit ) ) )
   "data-kit-part" swap findByAttr
-] ::
+;
 
 '' The fragment's rendered markup. Nothing means this view has no element by that name.
-.renderFragment ( ( Html v ) Str -- ( Maybe Str ) ) [
-  findFragment [ render ] map
-] ::
-"foundRegion" < "<p data-kit-part=\"note\">one</p>" Just > [
+..def renderFragment ( ( Html v ) Str -- ( Maybe Str ) ) findFragment [ render ] map ;
+
+.example "foundRegion" < "<p data-kit-part=\"note\">one</p>" Just >
   p "one" text "note" fragment div swap child "note" renderFragment
-] ??
-"missedRegion" < Nothing > [
-  p "one" text "note" fragment "other" renderFragment
-] ??
+;
+
+.example "missedRegion" < Nothing > p "one" text "note" fragment "other" renderFragment ;
 
 '' data-kit-part or data-kit-into. An unacceptable name leaves the view alone.
-.withName ( HasAttr a => a Str Str -- a ) [
+.def withName ( HasAttr a => a Str Str -- a )
   over isValidFragmentName
   [ swap attr ]
   [ drop2 ]
   if
-] ::
+;
 
 '' Marks an element as a named partial fragment (data-kit-part).
-.fragment ( HasAttr a => a Str -- a ) [ "data-kit-part" withName ] ::
-"parted" < true > [
+..def fragment ( HasAttr a => a Str -- a ) "data-kit-part" withName ;
+
+.example "parted" < true >
   p "one" text "note" fragment render "<p data-kit-part=\"note\">one</p>" equal
-] ??
+;
 
 '' Aims a form or link at a named fragment (data-kit-into). Replacement writes no mode attribute.
-.swapTarget ( HasAttr a => a Str -- a ) [ "data-kit-into" withName ] ::
-"aimedAt" < true > [
-  form "note" swapTarget render "data-kit-into=\"note\"" contains
-] ??
+..def swapTarget ( HasAttr a => a Str -- a ) "data-kit-into" withName ;
 
-.aimed ( HasAttr a => a Str Str -- a ) [
+.example "aimedAt" < true > form "note" swapTarget render "data-kit-into=\"note\"" contains ;
+
+.def aimed ( HasAttr a => a Str Str -- a )
   over isValidFragmentName
   [ [ swapTarget ] dip "data-kit-mode" swap attr ]
   [ drop2 ]
   if
-] ::
+;
 
 '' The response is inserted after the fragment's children.
-.appendTo ( HasAttr a => a Str -- a ) [ "append" aimed ] ::
-"grown" < true > [
-  a "feed" appendTo render "data-kit-mode=\"append\"" contains
-] ??
+..def appendTo ( HasAttr a => a Str -- a ) "append" aimed ;
+
+.example "grown" < true > a "feed" appendTo render "data-kit-mode=\"append\"" contains ;
 
 '' The response is inserted before the fragment's children.
-.prependTo ( HasAttr a => a Str -- a ) [ "prepend" aimed ] ::
-"earlier" < true > [
-  a "feed" prependTo render "data-kit-mode=\"prepend\"" contains
-] ??
+..def prependTo ( HasAttr a => a Str -- a ) "prepend" aimed ;
 
-.keptName ( ( Maybe Str ) -- ( Maybe Str ) ) [
-  [ isValidFragmentName ] filter
-] ::
+.example "earlier" < true > a "feed" prependTo render "data-kit-mode=\"prepend\"" contains ;
+
+.def keptName ( ( Maybe Str ) -- ( Maybe Str ) ) [ isValidFragmentName ] filter ;
 
 '' The fragment this request asks for. An absent or unacceptable header is Nothing.
-.requestedFragment ( Request -- ( Maybe Str ) ) [
-  "kit-part" requestHeader keptName
-] ::
-"askedNote" < "note" Just > [
+..def requestedFragment ( Request -- ( Maybe Str ) ) "kit-part" requestHeader keptName ;
+
+.example "askedNote" < "note" Just >
   "GET" "/" emptyMap "kit-part" "note" insert "" requestOf requestedFragment
-] ??
-"askedWild" < Nothing > [
+;
+
+.example "askedWild" < Nothing >
   "GET" "/" emptyMap "kit-part" "no pe" insert "" requestOf requestedFragment
-] ??
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
+.test "hyphen" < true > "a-b_9" isValidFragmentName ;
 
-"hyphen" < true > [ "a-b_9" isValidFragmentName ] ?
-"emptyName" < false > [ "" isValidFragmentName ] ?
-"longName" < true > [ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" isValidFragmentName ] ?
-"tooLong" < false > [ "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" isValidFragmentName ] ?
+.test "emptyName" < false > "" isValidFragmentName ;
 
-"ignored" < false > [
-  p "one" text "no pe" fragment render "data-kit-part" contains
-] ?
+.test "longName" < true >
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" isValidFragmentName
+;
 
-"grownInto" < true > [
-  a "feed" appendTo render "data-kit-into=\"feed\"" contains
-] ?
+.test "tooLong" < false >
+  "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" isValidFragmentName
+;
 
-"quietMode" < false > [
-  a "feed" swapTarget render "data-kit-mode" contains
-] ?
+.test "ignored" < false > p "one" text "no pe" fragment render "data-kit-part" contains ;
+
+.test "grownInto" < true > a "feed" appendTo render "data-kit-into=\"feed\"" contains ;
+
+.test "quietMode" < false > a "feed" swapTarget render "data-kit-mode" contains ;

@@ -1,260 +1,244 @@
 '' Middleware wraps the handler under it. The first middleware in a list is outermost.
 
-(
-  Middleware, before, after, around, shortCircuit, whenContext, forRoute,
-  composeMiddleware, cors, trailingSlash, etag
-) @
-
-"@plylang/prelude" ( concat, equal, dec, map, of, chain, fold, size, reverse ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, isJust ) ~
-"@plylang/strings" ( length, split, endsWith, slice, joinWith ) ~
-"@plylang/arrays" ( skip ) ~
-"@plylang/task" ( Task ) ~
-"Http/Crypto" ( sha256Base64Url ) ~
-"Http/Context" ( Context ) ~
-"Http/Request" ( Request, requestHeader ) ~
-"Http/Response" (
-  Response, TextResponse, TextBody, noContent, withHeader, redirectTo,
-  withStatus, stripBody, vary
-) ~
+.use "@plylang/prelude" concat equal dec map of chain fold size reverse ;
+.use "@plylang/maybe" Maybe Just Nothing isJust ;
+.use "@plylang/strings" length split endsWith slice joinWith ;
+.use "@plylang/arrays" skip ;
+.use "@plylang/task" Task ;
+.use "Http/Crypto" sha256Base64Url ;
+.use "Http/Context" Context ;
+.use "Http/Request" Request requestHeader ;
+.use "Http/Response"
+  Response TextResponse TextBody noContent withHeader redirectTo withStatus stripBody vary
+;
 
 '' Wraps a request handler, transforming its context and/or response.
-.Middleware ( s. ( ( Context s ) -- ( Task Response ) ) -- ( ( Context s ) -- ( Task Response ) ) ) -
+..alias Middleware s = (((Context s) -- (Task Response)) -- ((Context s) -- (Task Response))) ;
 
-.stepBefore (
+.def stepBefore (
   ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( ( Context s ) -- ( Context s ) )
   -- ( Task Response )
-) [
+)
   rot swap call swap call
-] ::
+;
 
 '' The handler sees the context this quotation returns.
-.before ( ( ( Context s ) -- ( Context s ) ) -- ( Middleware s ) ) [
+..def before ( ( ( Context s ) -- ( Context s ) ) -- ( Middleware s ) )
   [ [ stepBefore ] cons cons ] cons
-] ::
+;
 
-.stepAfter (
+.def stepAfter (
   ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Response -- Response )
   -- ( Task Response )
-) [
+)
   unrot call swap [ call ] cons map
-] ::
+;
 
 '' The response passes through this quotation on the way out.
-.after ( ( Response -- Response ) -- ( Middleware s ) ) [
+..def after ( ( Response -- Response ) -- ( Middleware s ) )
   [ [ stepAfter ] cons cons ] cons
-] ::
+;
 
-.stepAround (
+.def stepAround (
   ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( ( Context s ) -- ( Response -- Response ) )
   -- ( Task Response )
-) [
+)
   pick swap call [ call ] dip map
-] ::
+;
 
 '' The context chooses how the response changes.
-.around ( ( ( Context s ) -- ( Response -- Response ) ) -- ( Middleware s ) ) [
+..def around ( ( ( Context s ) -- ( Response -- Response ) ) -- ( Middleware s ) )
   [ [ stepAround ] cons cons ] cons
-] ::
+;
 
 '' The handler under this middleware does not run.
-.shortCircuit ( ( ( Context s ) -- ( Task Response ) ) -- ( Middleware s ) ) [
+..def shortCircuit ( ( ( Context s ) -- ( Task Response ) ) -- ( Middleware s ) )
   [ nip ] cons
-] ::
+;
 
-.applyMiddleware ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Middleware s ) -- ( Task Response ) ) [
+.def applyMiddleware ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Middleware s ) -- ( Task Response ) )
   call call
-] ::
+;
 
-.skipMiddleware ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Middleware s ) -- ( Task Response ) ) [
+.def skipMiddleware ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Middleware s ) -- ( Task Response ) )
   drop call
-] ::
+;
 
-.stepWhen (
+.def stepWhen (
   ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( ( Context s ) -- Bool ) ( Middleware s )
   -- ( Task Response )
-) [
+)
   [ pick swap call ] dip swap
   [ applyMiddleware ]
   [ skipMiddleware ]
   if
-] ::
+;
 
-.bindWhen (
+.def bindWhen (
   ( ( Context s ) -- ( Task Response ) ) ( ( Context s ) -- Bool ) ( Middleware s )
   -- ( ( Context s ) -- ( Task Response ) )
-) [
+)
   [ stepWhen ] cons cons cons
-] ::
+;
 
 '' The middleware runs only when the predicate returns true for the context.
-.whenContext ( ( ( Context s ) -- Bool ) ( Middleware s ) -- ( Middleware s ) ) [
+..def whenContext ( ( ( Context s ) -- Bool ) ( Middleware s ) -- ( Middleware s ) )
   [ bindWhen ] cons cons
-] ::
+;
 
-.routeIs ( ( Context s ) Str -- Bool ) [ swap routeId>> equal ] ::
+.def routeIs ( ( Context s ) Str -- Bool ) swap routeId>> equal ;
 
 '' The middleware runs only for the route whose id is this string.
-.forRoute ( Str ( Middleware s ) -- ( Middleware s ) ) [
+..def forRoute ( Str ( Middleware s ) -- ( Middleware s ) )
   swap [ routeIs ] cons swap whenContext
-] ::
+;
 
-.applyStack (
+.def applyStack (
   ( ( Context s ) -- ( Task Response ) ) ( Array ( Middleware s ) )
   -- ( ( Context s ) -- ( Task Response ) )
-) [
+)
   reverse swap [ call ] fold
-] ::
+;
 
 '' Composes an array of middleware into one; the first element is outermost.
-.composeMiddleware ( ( Array ( Middleware s ) ) -- ( Middleware s ) ) [
+..def composeMiddleware ( ( Array ( Middleware s ) ) -- ( Middleware s ) )
   [ applyStack ] cons
-] ::
+;
 
-.dressCors ( Response -- Response ) [
+.def dressCors ( Response -- Response )
   "access-control-allow-origin" "*" withHeader
   "access-control-allow-methods" "GET, POST, OPTIONS" withHeader
   "access-control-allow-headers" "content-type" withHeader
-] ::
+;
 
-.preflight ( -- Response ) [ noContent dressCors ] ::
+.def preflight ( -- Response ) noContent dressCors ;
 
-.corsNext ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) -- ( Task Response ) ) [
+.def corsNext ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) -- ( Task Response ) )
   over method>> "OPTIONS" equal
   [ drop2 preflight of ]
   [ call [ dressCors ] map ]
   if
-] ::
+;
 
 '' Any origin may call GET, POST, and OPTIONS. A preflight is 204.
-.cors ( -- ( Middleware s ) ) [ [ [ corsNext ] cons ] ] ::
+..def cors ( -- ( Middleware s ) ) [ [ corsNext ] cons ] ;
 
-.endsSlash ( Str -- Bool ) [ "/" endsWith ] ::
+.def endsSlash ( Str -- Bool ) "/" endsWith ;
 
-.spelled ( Str Bool -- Bool ) [
+.def spelled ( Str Bool -- Bool )
   over "/" equal
   [ drop2 true ]
   [ swap endsSlash equal ]
   if
-] ::
+;
 
-.trimSlash ( Str -- Str ) [
-  dup length dec 0 swap slice
-] ::
+.def trimSlash ( Str -- Str ) dup length dec 0 swap slice ;
 
-.respelled ( Str -- Str ) [
-  dup endsSlash [ trimSlash ] [ "/" concat ] if
-] ::
+.def respelled ( Str -- Str ) dup endsSlash [ trimSlash ] [ "/" concat ] if ;
 
-.searchOf ( Str -- Str ) [
+.def searchOf ( Str -- Str )
   "?" split dup size 1 equal
   [ drop "" ]
   [ 1 skip "?" joinWith "?" swap concat ]
   if
-] ::
+;
 
-.slashAway ( ( Context s ) -- ( Task Response ) ) [
+.def slashAway ( ( Context s ) -- ( Task Response ) )
   dup path>> respelled
   swap url>> searchOf concat
   308 redirectTo of
-] ::
+;
 
-.slashNext ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) Bool -- ( Task Response ) ) [
+.def slashNext ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) Bool -- ( Task Response ) )
   pick path>> over spelled
   [ drop call ]
   [ drop2 slashAway ]
   if
-] ::
+;
 
 '' True keeps a trailing slash. False removes it. The root stays /.
-.trailingSlash ( Bool -- ( Middleware s ) ) [
-  [ [ slashNext ] cons cons ] cons
-] ::
+..def trailingSlash ( Bool -- ( Middleware s ) ) [ [ slashNext ] cons cons ] cons ;
 
-.contentSum ( Str -- Str ) [ sha256Base64Url ] ::
+.def contentSum ( Str -- Str ) sha256Base64Url ;
 
 '' The first 11 characters of the base64url SHA-256, quoted.
-.tagQuote ( Str -- Str ) [
-  contentSum 0 11 slice "\"" swap concat "\"" concat
-] ::
+.def tagQuote ( Str -- Str ) contentSum 0 11 slice "\"" swap concat "\"" concat ;
 
-.asking ( ( Context s ) -- Bool ) [
+.def asking ( ( Context s ) -- Bool )
   method>> dup "GET" equal
   [ drop true ]
   [ "HEAD" equal ]
   if
-] ::
+;
 
-.broughtCookie ( ( Context s ) -- Bool ) [
-  request>> "cookie" requestHeader isJust
-] ::
+.def broughtCookie ( ( Context s ) -- Bool ) request>> "cookie" requestHeader isJust ;
 
-.sameText ( ( Maybe Str ) Str -- Bool ) [
+.def sameText ( ( Maybe Str ) Str -- Bool )
   Just _ -> [ Just>> ] dip equal,
   Nothing _ -> drop2 false
-] ::
+;
 
-.matched ( ( Context s ) Str -- Bool ) [
+.def matched ( ( Context s ) Str -- Bool )
   swap request>> "if-none-match" requestHeader swap sameText
-] ::
+;
 
 '' A 200 text response carries the string an ETag is computed from.
-.drawn ( Response -- ( Maybe Str ) ) [
+.def drawn ( Response -- ( Maybe Str ) )
   TextResponse ->
     TextResponse>> dup status>> 200 equal
     [ body>> Just ]
     [ drop Nothing ]
     if,
   _ -> drop Nothing
-] ::
+;
 
-.withEtag ( Response Str -- Response ) [ "etag" swap withHeader ] ::
+.def withEtag ( Response Str -- Response ) "etag" swap withHeader ;
 
-.whenMatched ( Response ( Context s ) Str -- Response ) [
+.def whenMatched ( Response ( Context s ) Str -- Response )
   matched
   [ 304 withStatus stripBody ]
   [ ]
   if
-] ::
+;
 
-.whenCookie ( Response ( Context s ) -- Response ) [
+.def whenCookie ( Response ( Context s ) -- Response )
   broughtCookie
   [ "cookie" vary ]
   [ ]
   if
-] ::
+;
 
-.finishStamp ( ( Context s ) Response Str -- Response ) [
+.def finishStamp ( ( Context s ) Response Str -- Response )
   swapd dup swapd swap
   [ withEtag ] dip2
   swap whenMatched
-] ::
+;
 
-.stampDrawn ( ( Context s ) Response Str -- Response ) [
+.def stampDrawn ( ( Context s ) Response Str -- Response )
   swapd over [ swapd ] dip [ finishStamp ] dip whenCookie
-] ::
+;
 
-.openTagged ( ( Maybe Str ) ( Context s ) Response -- ( Task Response ) ) [
+.def openTagged ( ( Maybe Str ) ( Context s ) Response -- ( Task Response ) )
   Just _ _ -> [ Just>> tagQuote ] dip2 rot stampDrawn of,
   Nothing _ _ -> nip nip of
-] ::
+;
 
-.tagged ( Response ( Context s ) -- ( Task Response ) ) [
+.def tagged ( Response ( Context s ) -- ( Task Response ) )
   swap dup drawn rot rot openTagged
-] ::
+;
 
 '' GET and HEAD are stamped. Every other method keeps the response.
-.markedReply ( Response ( Context s ) -- ( Task Response ) ) [
+.def markedReply ( Response ( Context s ) -- ( Task Response ) )
   dup asking
   [ tagged ]
   [ drop of ]
   if
-] ::
+;
 
-.etagOn ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) -- ( Task Response ) ) [
+.def etagOn ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) -- ( Task Response ) )
   dupd call swap [ markedReply ] cons chain
-] ::
+;
 
 '' GET and HEAD with status 200 and a string body. A matching If-None-Match is 304 with no body.
 '' A request that brought a cookie gets Vary: cookie.
-.etag ( -- ( Middleware s ) ) [ [ [ etagOn ] cons ] ] ::
+..def etag ( -- ( Middleware s ) ) [ [ etagOn ] cons ] ;

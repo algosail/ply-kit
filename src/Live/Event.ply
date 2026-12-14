@@ -1,82 +1,79 @@
 '' One event. data is required. event, id, and retry are absent until a word sets them.
 '' The same event is JSON on the /live WebSocket channel and SSE text on an SSE channel.
 
-( LiveEvent, liveEvent, withEventType, withEventId, withRetry, eventToJson, livePath, liveUrl ) @
-
-"@plylang/prelude" ( concat ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
-"@plylang/strings" ( split, stripPrefix ) ~
-"@plylang/arrays" ( head ) ~
-"Http/Json" ( Json, emptyJson, strJson, numJson, strFromJson, insertJson ) ~
+.use "@plylang/prelude" concat ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
+.use "@plylang/strings" split stripPrefix ;
+.use "@plylang/arrays" head ;
+.use "Http/Json" Json emptyJson strJson numJson strFromJson insertJson ;
 
 '' A live event payload with required data and optional event type, id, and reconnect retry delay (ms).
-.LiveEvent (
-  LiveEvent
-    .data Str
-    .event ( Maybe Str )
-    .id ( Maybe Str )
-    .retry ( Maybe Num )
-) ;
+..data LiveEvent
+  .data Str
+  .event (Maybe Str)
+  .id (Maybe Str)
+  .retry (Maybe Num)
+;
 
 '' Creates a LiveEvent carrying the given data payload with no event type, id, or retry.
-.liveEvent ( Str -- LiveEvent ) [ Nothing Nothing Nothing LiveEvent ] ::
+..def liveEvent ( Str -- LiveEvent ) Nothing Nothing Nothing LiveEvent ;
 
 '' Sets the event type name on a LiveEvent.
-.withEventType ( LiveEvent Str -- LiveEvent ) [ Just >>event ] ::
-'' Sets the event identifier on a LiveEvent.
-.withEventId ( LiveEvent Str -- LiveEvent ) [ Just >>id ] ::
-'' Sets the client reconnect retry interval (in milliseconds) on a LiveEvent.
-.withRetry ( LiveEvent Num -- LiveEvent ) [ Just >>retry ] ::
+..def withEventType ( LiveEvent Str -- LiveEvent ) Just >>event ;
 
-.putText ( Json Str ( Maybe Str ) -- Json ) [
+'' Sets the event identifier on a LiveEvent.
+..def withEventId ( LiveEvent Str -- LiveEvent ) Just >>id ;
+
+'' Sets the client reconnect retry interval (in milliseconds) on a LiveEvent.
+..def withRetry ( LiveEvent Num -- LiveEvent ) Just >>retry ;
+
+.def putText ( Json Str ( Maybe Str ) -- Json )
   _ _ Just -> Just>> strJson insertJson,
   _ _ Nothing -> drop2
-] ::
+;
 
-.putNum ( Json Str ( Maybe Num ) -- Json ) [
+.def putNum ( Json Str ( Maybe Num ) -- Json )
   _ _ Just -> Just>> numJson insertJson,
   _ _ Nothing -> drop2
-] ::
+;
 
-.withData ( LiveEvent -- Json ) [
-  data>> strJson emptyJson "data" rot insertJson
-] ::
+.def withData ( LiveEvent -- Json ) data>> strJson emptyJson "data" rot insertJson ;
 
 '' The JSON text of one event. Absent event, id, and retry are omitted.
-.eventToJson ( LiveEvent -- Str ) [
+..def eventToJson ( LiveEvent -- Str )
   dup withData
   over event>> "event" swap putText
   over id>> "id" swap putText
   swap retry>> "retry" swap putNum
   strFromJson
-] ::
-"eventToJson minimal" < "{\"data\":\"hi\"}" > [ "hi" liveEvent eventToJson ] ??
-"eventToJson full" < "{\"data\":\"hi\",\"event\":\"price\",\"id\":\"7\",\"retry\":1000}" > [
+;
+
+.example "eventToJson minimal" < "{\"data\":\"hi\"}" > "hi" liveEvent eventToJson ;
+
+.example "eventToJson full" < "{\"data\":\"hi\",\"event\":\"price\",\"id\":\"7\",\"retry\":1000}" >
   "hi" liveEvent "price" withEventType "7" withEventId 1000 withRetry eventToJson
-] ??
+;
 
 '' /live. The WebSocket broadcast channel answers here.
-.livePath ( -- Str ) [ "/live" ] ::
+..def livePath ( -- Str ) "/live" ;
 
-.hostOf ( Str -- Str ) [
-  "/" split head "" fromMaybe
-] ::
+.def hostOf ( Str -- Str ) "/" split head "" fromMaybe ;
 
-.socketUrl ( Str Str -- Str ) [
-  hostOf concat livePath concat
-] ::
+.def socketUrl ( Str Str -- Str ) hostOf concat livePath concat ;
 
-.httpSocket ( Str -- Str ) [
+.def httpSocket ( Str -- Str )
   "http://" stripPrefix
   [ Just -> Just>> "ws://" swap socketUrl,
     Nothing -> drop livePath ] call
-] ::
+;
 
 '' http becomes ws, https becomes wss, and the path is /live. Any other text is /live.
-.liveUrl ( Str -- Str ) [
+..def liveUrl ( Str -- Str )
   dup "https://" stripPrefix
   [ Just -> nip Just>> "wss://" swap socketUrl,
     Nothing -> drop httpSocket ] call
-] ::
-"liveUrl http" < "ws://127.0.0.1:9/live" > [ "http://127.0.0.1:9/notes/hello?x=1" liveUrl ] ??
-"liveUrl https" < "wss://kit.example/live" > [ "https://kit.example/a" liveUrl ] ??
+;
+
+.example "liveUrl http" < "ws://127.0.0.1:9/live" > "http://127.0.0.1:9/notes/hello?x=1" liveUrl ;
+
+.example "liveUrl https" < "wss://kit.example/live" > "https://kit.example/a" liveUrl ;

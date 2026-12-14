@@ -1,15 +1,17 @@
 '' Thin cryptographic primitives backed by node:crypto.
 '' Higher-level cookie signing, CSRF tokens, ETag hashing, and CSP hashes are written in Ply.
 
-( hmacSha256, sha256Base64, sha256Base64Url, randomBytesBase64Url, timingEqual ) @
-
 '' Computes an HMAC-SHA-256 signature from a secret key and input string.
-.hmacSha256 ( Str Str -- Str ) **
+..foreign hmacSha256 ( Str Str -- Str ) ;
+
 '' Computes a standard base64-encoded SHA-256 digest of a string.
-.sha256Base64 ( Str -- Str ) **
+..foreign sha256Base64 ( Str -- Str ) ;
+
 '' Computes a base64url-encoded SHA-256 digest of a string.
-.sha256Base64Url ( Str -- Str ) **
+..foreign sha256Base64Url ( Str -- Str ) ;
+
 '' Generates the requested number of cryptographically random bytes encoded as base64url.
-.randomBytesBase64Url ( Num -- Str ) **
+..foreign randomBytesBase64Url ( Num -- Str ) ;
+
 '' Compares two strings in constant time to prevent timing side-channels.
-.timingEqual ( Str Str -- Bool ) **
+..foreign timingEqual ( Str Str -- Bool ) ;

@@ -1,97 +1,91 @@
 '' A session cookie. Path /, httpOnly, secure, and SameSite lax, until a word changes one of those.
 
-(
-  SameSite, SameSiteLax, SameSiteStrict, SameSiteNone,
-  Cookie, cookie, withMaxAge, withCookiePath, allowJsCookie, allowHttpCookie, withSameSite,
-  expireCookie, clearCookie, isHttps, serializeCookie,
-  signValue, verifyValue, signedCookie, verifySignedCookie,
-  issueSignedCookie, readSignedCookie
-) @
-
-"@plylang/prelude" ( equal, concat, lt, dec, show, map, size ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
-"@plylang/arrays" ( take, last ) ~
-"@plylang/strings" ( split, joinWith, contains, startsWith ) ~
-"@plylang/map" ( emptyMap, insert, lookup ) ~
-"Http/Crypto" ( hmacSha256, timingEqual ) ~
-"Http/Request" ( Request, requestOf, requestCookies ) ~
+.use "@plylang/prelude" equal concat lt dec show map size ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
+.use "@plylang/arrays" take last ;
+.use "@plylang/strings" split joinWith contains startsWith ;
+.use "@plylang/map" emptyMap insert lookup ;
+.use "Http/Crypto" hmacSha256 timingEqual ;
+.use "Http/Request" Request requestOf requestCookies ;
 
 '' SameSite attribute for an HTTP Set-Cookie header.
-.SameSite (
-  SameSiteLax
-  | SameSiteStrict
-  | SameSiteNone
-) ;
+..data SameSite | SameSiteLax | SameSiteStrict | SameSiteNone ;
 
-.sameSiteText ( SameSite -- Str ) [
+.def sameSiteText ( SameSite -- Str )
   SameSiteLax -> drop "lax",
   SameSiteStrict -> drop "strict",
   SameSiteNone -> drop "none"
-] ::
+;
 
 '' HTTP response cookie configuration for Set-Cookie headers.
-.Cookie (
-  Cookie
-    .name Str
-    .value Str
-    .path Str
-    .httpOnly Bool
-    .secure Bool
-    .sameSite SameSite
-    .maxAge ( Maybe Num )
-) ;
+..data Cookie
+  .name Str
+  .value Str
+  .path Str
+  .httpOnly Bool
+  .secure Bool
+  .sameSite SameSite
+  .maxAge (Maybe Num)
+;
 
 '' Creates a Cookie with Path=/, HttpOnly, Secure, and SameSite=lax.
-.cookie ( Str Str -- Cookie ) [ "/" true true SameSiteLax Nothing Cookie ] ::
+..def cookie ( Str Str -- Cookie ) "/" true true SameSiteLax Nothing Cookie ;
 
 '' Sets the Max-Age attribute (in seconds) on a Cookie.
-.withMaxAge ( Cookie Num -- Cookie ) [ Just >>maxAge ] ::
+..def withMaxAge ( Cookie Num -- Cookie ) Just >>maxAge ;
+
 '' Sets the Path attribute on a Cookie.
-.withCookiePath ( Cookie Str -- Cookie ) [ >>path ] ::
+..def withCookiePath ( Cookie Str -- Cookie ) >>path ;
+
 '' Clears the HttpOnly flag so client-side JavaScript can read the cookie.
-.allowJsCookie ( Cookie -- Cookie ) [ false >>httpOnly ] ::
+..def allowJsCookie ( Cookie -- Cookie ) false >>httpOnly ;
+
 '' Clears the Secure flag so the cookie may be sent over plain HTTP.
-.allowHttpCookie ( Cookie -- Cookie ) [ false >>secure ] ::
+..def allowHttpCookie ( Cookie -- Cookie ) false >>secure ;
+
 '' Sets the SameSite policy on a Cookie.
-.withSameSite ( Cookie SameSite -- Cookie ) [ >>sameSite ] ::
-"strictSite" < true > [
+..def withSameSite ( Cookie SameSite -- Cookie ) >>sameSite ;
+
+.example "strictSite" < true >
   "sid" "abc" cookie SameSiteStrict withSameSite serializeCookie "SameSite=strict" contains
-] ??
+;
+
 '' Creates a cookie with an empty value and Max-Age=0 to delete it in the browser.
-.expireCookie ( Str -- Cookie ) [ "" cookie 0 withMaxAge ] ::
+..def expireCookie ( Str -- Cookie ) "" cookie 0 withMaxAge ;
 
 '' Returns true when a URL string starts with "https:".
-.isHttps ( Str -- Bool ) [ "https:" startsWith ] ::
-"isHttpsTrue" < true > [ "https://kruzhok.cc/" isHttps ] ??
-"isHttpsFalse" < false > [ "http://localhost:8787/" isHttps ] ??
+..def isHttps ( Str -- Bool ) "https:" startsWith ;
+
+.example "isHttpsTrue" < true > "https://kruzhok.cc/" isHttps ;
+
+.example "isHttpsFalse" < false > "http://localhost:8787/" isHttps ;
 
 '' Creates an expired cookie for the given name, clearing the Secure flag when secure is false.
-.clearCookie ( Str Bool -- Cookie ) [
+..def clearCookie ( Str Bool -- Cookie )
   [ expireCookie ] dip
   [ ] [ allowHttpCookie ] if
-] ::
-"clearCookieHttp" < false > [ "sid" false clearCookie serializeCookie "Secure" contains ] ??
+;
 
-.maxAgeText ( Num -- Str ) [ show "; Max-Age=" swap concat ] ::
+.example "clearCookieHttp" < false > "sid" false clearCookie serializeCookie "Secure" contains ;
 
-.flagText ( Str Bool Str -- Str ) [
-  unrot [ swap concat ] [ nip ] if
-] ::
+.def maxAgeText ( Num -- Str ) show "; Max-Age=" swap concat ;
+
+.def flagText ( Str Bool Str -- Str ) unrot [ swap concat ] [ nip ] if ;
 
 '' HMAC-SHA-256 (subject-first: value, then secret). The value and the signature sit in one string, separated by a dot.
-.signValue ( Str Str -- Str ) [
+..def signValue ( Str Str -- Str )
   swap dup2 hmacSha256
   [ nip "." concat ] dip concat
-] ::
+;
 
-.splitSigned ( Str -- ( Maybe ( Array Str ) ) ) [
+.def splitSigned ( Str -- ( Maybe ( Array Str ) ) )
   "." split dup size 2 lt
   [ drop Nothing ]
   [ Just ]
   if
-] ::
+;
 
-.verifyParts ( ( Array Str ) Str -- ( Maybe Str ) ) [
+.def verifyParts ( ( Array Str ) Str -- ( Maybe Str ) )
   swap
   [ dup size dec take "." joinWith ] [ last "" fromMaybe ] bi
   [ swap over hmacSha256 ] dip
@@ -99,71 +93,71 @@
   [ Just ]
   [ drop Nothing ]
   if
-] ::
+;
 
 '' The value, when the signature is ours (subject-first: signed string, then secret). A broken one is empty.
-.verifyValue ( Str Str -- ( Maybe Str ) ) [
+..def verifyValue ( Str Str -- ( Maybe Str ) )
   [ splitSigned ] dip
   swap
   [ Just -> Just>> swap verifyParts,
     Nothing -> drop2 Nothing ] call
-] ::
-"kept" < "abc" > [
-  "abc" "secret" signValue "secret" verifyValue "" fromMaybe
-] ??
-"other" < "" > [
-  "abc" "secret" signValue "other" verifyValue "" fromMaybe
-] ??
+;
+
+.example "kept" < "abc" > "abc" "secret" signValue "secret" verifyValue "" fromMaybe ;
+
+.example "other" < "" > "abc" "secret" signValue "other" verifyValue "" fromMaybe ;
 
 '' The same cookie, with the value signed by this secret.
-.signedCookie ( Cookie Str -- Cookie ) [
-  over value>> swap signValue >>value
-] ::
-"signed" < true > [
-  "sid" "abc" cookie "secret" signedCookie serializeCookie "HttpOnly" contains
-] ??
+..def signedCookie ( Cookie Str -- Cookie ) over value>> swap signValue >>value ;
 
-.openedCookie ( ( Maybe Str ) Str -- ( Maybe Str ) ) [
+.example "signed" < true >
+  "sid" "abc" cookie "secret" signedCookie serializeCookie "HttpOnly" contains
+;
+
+.def openedCookie ( ( Maybe Str ) Str -- ( Maybe Str ) )
   Just _ -> [ Just>> ] dip verifyValue,
   Nothing _ -> drop2 Nothing
-] ::
+;
 
 '' The cookie of this name, synchronously verified with this secret.
-.verifySignedCookie ( Request Str Str -- ( Maybe Str ) ) [
+..def verifySignedCookie ( Request Str Str -- ( Maybe Str ) )
   [ [ requestCookies ] dip lookup ] dip openedCookie
-] ::
+;
 
 '' Builds a signed HttpOnly cookie: ( name value secret maxAgeSeconds secure -- Cookie ).
-.issueSignedCookie ( Str Str Str Num Bool -- Cookie ) [
+..def issueSignedCookie ( Str Str Str Num Bool -- Cookie )
   [ [ [ cookie ] dip swap ] dip withMaxAge ] dip
   [ ] [ allowHttpCookie ] if
   swap signedCookie
-] ::
-"issueSignedCookieSecure" < true > [
+;
+
+.example "issueSignedCookieSecure" < true >
   "sid" "u1" "sec" 3600 true issueSignedCookie serializeCookie "Max-Age=3600" contains
-] ??
+;
 
 '' Reads and verifies a signed cookie, returning Nothing when the secret is empty.
-.readSignedCookie ( Request Str Str -- ( Maybe Str ) ) [
+..def readSignedCookie ( Request Str Str -- ( Maybe Str ) )
   dup "" equal
   [ drop2 drop Nothing ]
   [ verifySignedCookie ]
   if
-] ::
-"readSignedCookieEmptySecret" < "" > [
+;
+
+.example "readSignedCookieEmptySecret" < "" >
   "GET" "https://kit.local/" emptyMap "cookie" "sid=u1.bad" insert "" requestOf
   "sid" "" readSignedCookie "" fromMaybe
-] ??
-"readSignedCookieRoundTrip" < "u1" > [
+;
+
+.example "readSignedCookieRoundTrip" < "u1" >
   "sid" "u1" "sec" 3600 true issueSignedCookie value>>
   "sid=" swap concat
   emptyMap "cookie" rot insert
   "GET" "https://kit.local/" rot "" requestOf
   "sid" "sec" readSignedCookie "" fromMaybe
-] ??
+;
 
 '' Serializes a Cookie into a Set-Cookie header value string.
-.serializeCookie ( Cookie -- Str ) [
+..def serializeCookie ( Cookie -- Str )
   dup name>> "=" concat
   over value>> concat
   "; Path=" concat
@@ -173,17 +167,12 @@
   "; SameSite=" concat
   over sameSite>> sameSiteText concat
   swap maxAge>> [ maxAgeText ] map "" fromMaybe concat
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
-
 '' A dot in the value stays part of the value.
-"dotted" < "a.b" > [
-  "a.b" "secret" signValue "secret" verifyValue "" fromMaybe
-] ?
+.test "dotted" < "a.b" > "a.b" "secret" signValue "secret" verifyValue "" fromMaybe ;
 
 '' A changed byte does not verify it.
-"changed" < "" > [
-  "abc" "secret" signValue "x" concat "secret" verifyValue "" fromMaybe
-] ?
+.test "changed" < "" > "abc" "secret" signValue "x" concat "secret" verifyValue "" fromMaybe ;

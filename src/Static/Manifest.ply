@@ -1,47 +1,37 @@
 '' Prerendered static pages, keyed by path. The file is kit-data.json, beside the build.
 '' Works uniformly for all typed routes (page, pageWith, pageFull).
 
-(
-  PrerenderResult, prerender, withPrerendered, prerenderManifestFile,
-  StaticManifest, emptyManifest, withAssetPrefix, withPrerenderedPages
-) @
-
-"@plylang/prelude" ( concat, equal, map, filter, fold, of, chain, traverse, append, prepend ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, isJust, isNothing, fromMaybe ) ~
-"@plylang/strings" ( endsWith ) ~
-"@plylang/arrays" ( mapMaybe ) ~
-"@plylang/map" ( Map, emptyMap, insert, lookup ) ~
-"@plylang/task" ( Task ) ~
-"Route/Pattern" ( href, hasCaptures ) ~
-"Http/Request" ( Request, requestOf, methodOf, pathOf ) ~
-"Http/Response" ( Response, html, statusOf, bodyOf, vary ) ~
-"Html/Fragment" ( requestedFragment ) ~
-"Route" ( Route, Page, Endpoint, PageRoute, routeId ) ~
-"Route/App" ( App, EarlyHandler ) ~
-"Route/Dispatch" ( dispatch ) ~
+.use "@plylang/prelude" concat equal map filter fold of chain traverse append prepend ;
+.use "@plylang/maybe" Maybe Just Nothing isJust isNothing fromMaybe ;
+.use "@plylang/strings" endsWith ;
+.use "@plylang/arrays" mapMaybe ;
+.use "@plylang/map" Map emptyMap insert lookup ;
+.use "@plylang/task" Task ;
+.use "Route/Pattern" href hasCaptures ;
+.use "Http/Request" Request requestOf methodOf pathOf ;
+.use "Http/Response" Response html statusOf bodyOf vary ;
+.use "Html/Fragment" requestedFragment ;
+.use "Route" Route Page Endpoint PageRoute routeId ;
+.use "Route/App" App EarlyHandler ;
+.use "Route/Dispatch" dispatch ;
 
 '' Output of prerendering static pages: rendered path-to-HTML map, visited route IDs, and skipped paths.
-.PrerenderResult (
-  PrerenderResult
-    .pages ( Map Str Str )
-    .routes ( Array Str )
-    .skipped ( Array Str )
-) ;
+..data PrerenderResult .pages (Map Str Str) .routes (Array Str) .skipped (Array Str) ;
 
-.Visit ( Visit .path Str .reply Response ) ;
+.data Visit .path Str .reply Response ;
 
 '' kit-data.json. The worker does not open it. A deploy copies the map into the manifest.
-.prerenderManifestFile ( -- Str ) [ "kit-data.json" ] ::
+..def prerenderManifestFile ( -- Str ) "kit-data.json" ;
 
-.blank ( -- PrerenderResult ) [ emptyMap <> <> PrerenderResult ] ::
+.def blank ( -- PrerenderResult ) emptyMap <> <> PrerenderResult ;
 
-.oneAddress ( Str -- ( Task ( Array Str ) ) ) [ <> swap append of ] ::
+.def oneAddress ( Str -- ( Task ( Array Str ) ) ) <> swap append of ;
 
-.addressesFrom ( ( Array ( Map Str Str ) ) Str -- ( Array Str ) ) [
+.def addressesFrom ( ( Array ( Map Str Str ) ) Str -- ( Array Str ) )
   [ swap href ] cons mapMaybe
-] ::
+;
 
-.addressed ( Str ( Maybe ( -- ( Task ( Array ( Map Str Str ) ) ) ) ) -- ( Task ( Array Str ) ) ) [
+.def addressed ( Str ( Maybe ( -- ( Task ( Array ( Map Str Str ) ) ) ) ) -- ( Task ( Array Str ) ) )
   _ Just ->
     over hasCaptures
     [ Just>> call swap [ addressesFrom ] cons map ]
@@ -52,14 +42,14 @@
     [ drop <> of ]
     [ oneAddress ]
     if
-] ::
+;
 
-.routeAddresses ( ( Route s ) -- ( Task ( Array Str ) ) ) [
+.def routeAddresses ( ( Route s ) -- ( Task ( Array Str ) ) )
   Page -> Page>> [ id>> ] [ paths>> ] bi addressed,
   Endpoint -> drop <> of
-] ::
+;
 
-.listed ( ( Route s ) -- Bool ) [
+.def listed ( ( Route s ) -- Bool )
   Page ->
     Page>> dup isStatic>>
     [ dup id>> hasCaptures
@@ -69,136 +59,133 @@
     [ drop false ]
     if,
   Endpoint -> drop false
-] ::
+;
 
-.stillPage ( ( Route s ) -- Bool ) [
+.def stillPage ( ( Route s ) -- Bool )
   Page -> Page>> isStatic>>,
   Endpoint -> drop false
-] ::
+;
 
-.askedReq ( Str -- Request ) [
+.def askedReq ( Str -- Request )
   "http://kit.local" swap concat "GET" swap emptyMap "" requestOf
-] ::
+;
 
-.oneVisit ( Str ( App s ) -- ( Task Visit ) ) [
+.def oneVisit ( Str ( App s ) -- ( Task Visit ) )
   over askedReq dispatch
   swap [ swap Visit ] cons map
-] ::
+;
 
-.rememberRoute ( PrerenderResult Str -- PrerenderResult ) [
+.def rememberRoute ( PrerenderResult Str -- PrerenderResult )
   over routes>> swap append >>routes
-] ::
+;
 
-.noted ( PrerenderResult ( Route s ) -- PrerenderResult ) [
-  routeId rememberRoute
-] ::
+.def noted ( PrerenderResult ( Route s ) -- PrerenderResult ) routeId rememberRoute ;
 
-.keptAt ( PrerenderResult Str Str -- PrerenderResult ) [
+.def keptAt ( PrerenderResult Str Str -- PrerenderResult )
   pick pages>> unrot insert >>pages
-] ::
+;
 
-.skippedAt ( PrerenderResult Str -- PrerenderResult ) [
+.def skippedAt ( PrerenderResult Str -- PrerenderResult )
   over skipped>> swap append >>skipped
-] ::
+;
 
-.absorb ( PrerenderResult Visit -- PrerenderResult ) [
+.def absorb ( PrerenderResult Visit -- PrerenderResult )
   Visit>> dup statusOf 200 equal
   [ bodyOf keptAt ]
   [ drop skippedAt ]
   if
-] ::
+;
 
-.absorbed ( ( Array Visit ) PrerenderResult -- PrerenderResult ) [
-  [ absorb ] fold
-] ::
+.def absorbed ( ( Array Visit ) PrerenderResult -- PrerenderResult ) [ absorb ] fold ;
 
-.follow ( ( Array Str ) PrerenderResult ( App s ) ( Route s ) -- ( Task PrerenderResult ) ) [
+.def follow ( ( Array Str ) PrerenderResult ( App s ) ( Route s ) -- ( Task PrerenderResult ) )
   [ swap ] dip noted swap
   [ oneVisit ] cons
   [ swap ] dip traverse
   swap [ absorbed ] cons map
-] ::
+;
 
-.readPage ( PrerenderResult ( App s ) ( Route s ) -- ( Task PrerenderResult ) ) [
+.def readPage ( PrerenderResult ( App s ) ( Route s ) -- ( Task PrerenderResult ) )
   dup listed
   [ dup routeAddresses
     [ [ follow ] cons cons cons ] dip
     swap chain ]
   [ drop2 of ]
   if
-] ::
+;
 
-.stepPage ( ( Task PrerenderResult ) ( Route s ) ( App s ) -- ( Task PrerenderResult ) ) [
+.def stepPage ( ( Task PrerenderResult ) ( Route s ) ( App s ) -- ( Task PrerenderResult ) )
   swap [ readPage ] cons cons chain
-] ::
+;
 
 '' Renders every static page once via dispatch. 200 responses are recorded in pages; others stay live in skipped.
-.prerender ( ( App s ) -- ( Task PrerenderResult ) ) [
+..def prerender ( ( App s ) -- ( Task PrerenderResult ) )
   dup routes>> [ stillPage ] filter
   blank of rot [ stepPage ] cons fold
-] ::
+;
 
-.cachedReply ( ( Maybe Str ) -- ( Maybe Response ) ) [
-  [ html "kit-part" vary ] map
-] ::
+.def cachedReply ( ( Maybe Str ) -- ( Maybe Response ) ) [ html "kit-part" vary ] map ;
 
-.isPlainGet ( Request -- Bool ) [
+.def isPlainGet ( Request -- Bool )
   dup methodOf "GET" equal
   [ requestedFragment isNothing ]
   [ drop false ]
   if
-] ::
+;
 
-.cachedEarly ( Request ( Map Str Str ) -- ( Task ( Maybe Response ) ) ) [
+.def cachedEarly ( Request ( Map Str Str ) -- ( Task ( Maybe Response ) ) )
   over isPlainGet
   [ swap pathOf lookup cachedReply of ]
   [ drop2 Nothing of ]
   if
-] ::
+;
 
 '' Serves prerendered static HTML documents before running state or loaders.
 '' Requests for partial fragments (kit-part) or unknown addresses fall through to the live route.
-.withPrerendered ( ( App s ) ( Map Str Str ) -- ( App s ) ) [
+..def withPrerendered ( ( App s ) ( Map Str Str ) -- ( App s ) )
   [ cachedEarly ] cons
   over earlyHandlers>> swap prepend >>earlyHandlers
-] ::
+;
 
 '' What a build hands the worker. files is the asset prefix.
 '' pages is the prerendered static HTML map. Nothing means pages load live (as in wrangler dev).
-.StaticManifest ( StaticManifest .files Str .pages ( Maybe ( Map Str Str ) ) ) ;
+..data StaticManifest .files Str .pages (Maybe (Map Str Str)) ;
 
 '' No files and no prerendered pages.
-.emptyManifest ( -- StaticManifest ) [ "" Nothing StaticManifest ] ::
+..def emptyManifest ( -- StaticManifest ) "" Nothing StaticManifest ;
 
 '' Empty stays empty. Any other prefix ends in one slash.
-.withSlash ( Str -- Str ) [
+.def withSlash ( Str -- Str )
   dup "" equal
   [ ]
   [ dup "/" endsWith [ ] [ "/" concat ] if ]
   if
-] ::
+;
 
 '' The asset prefix the worker serves. The worker does not open the directory.
-.withAssetPrefix ( StaticManifest Str -- StaticManifest ) [ withSlash >>files ] ::
-"slashed" < "/static/" > [ emptyManifest "/static" withAssetPrefix files>> ] ??
+..def withAssetPrefix ( StaticManifest Str -- StaticManifest ) withSlash >>files ;
+
+.example "slashed" < "/static/" > emptyManifest "/static" withAssetPrefix files>> ;
 
 '' The prerendered HTML map. Known addresses answer directly from the manifest.
-.withPrerenderedPages ( StaticManifest ( Map Str Str ) -- StaticManifest ) [ Just >>pages ] ::
+..def withPrerenderedPages ( StaticManifest ( Map Str Str ) -- StaticManifest )
+  Just >>pages
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
-
-.label ( ( Maybe a ) -- Str ) [
+.def label ( ( Maybe a ) -- Str )
   Just -> drop "some",
   Nothing -> drop "none"
-] ::
+;
 
 '' An empty manifest serves no files and carries no pages, so pages stay live.
-"noFiles" < "" > [ emptyManifest "" withAssetPrefix files>> ] ?
-"liveData" < "none" > [ emptyManifest pages>> label ] ?
+.test "noFiles" < "" > emptyManifest "" withAssetPrefix files>> ;
+
+.test "liveData" < "none" > emptyManifest pages>> label ;
 
 '' A prefix that already ends in a slash stays.
-"alreadySlashed" < "/static/" > [ emptyManifest "/static/" withAssetPrefix files>> ] ?
+.test "alreadySlashed" < "/static/" > emptyManifest "/static/" withAssetPrefix files>> ;
 
 '' withPrerenderedPages stores the map. wrangler dev does not call this.
-"carriedData" < "some" > [ emptyManifest emptyMap withPrerenderedPages pages>> label ] ?
+.test "carriedData" < "some" > emptyManifest emptyMap withPrerenderedPages pages>> label ;

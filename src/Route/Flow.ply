@@ -1,306 +1,337 @@
 '' Monadic request pipelines for page loads (Task (LoadResult a)) and method actions (Task (Either ActionResult a)).
 '' Short-circuits redirects and errors automatically so route handlers read top-to-bottom.
 
-(
-  loadOk, loadRedirect, loadError, loadServerError, loadNotFound, loadForbidden,
-  orHttpError, orServerError, orNotFound, orFound, requireFound,
-  thenLoad, mapLoad, withLoaded, withLoadEither, withLoad,
-  actOk, actReturn, actRedirect, actError, actServerError, actNotFound, actForbidden,
-  actOrError, actOrServerError, actOrNotFound, actOrFound, actRequireFound,
-  thenAct, mapAct, withAct, withActEither, withActOk, finishAct
-) @
-
-"@plylang/prelude" ( map, of, chain, add, show, concat ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing ) ~
-"@plylang/either" ( Either, Left, Right ) ~
-"@plylang/task" ( Task ) ~
-"Route/LoadResult" (
-  LoadResult, LoadOk, LoadRedirect, LoadError,
-  okResult, redirectResult, errorResult
-) ~
-"Http/Response" ( redirect, errorResponse, statusOf, bodyOf ) ~
-"Route" ( ActionResult, Respond ) ~
+.use "@plylang/prelude" map of chain add show concat ;
+.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/either" Either Left Right ;
+.use "@plylang/task" Task ;
+.use "Route/LoadResult"
+  LoadResult LoadOk LoadRedirect LoadError okResult redirectResult errorResult
+;
+.use "Http/Response" redirect errorResponse statusOf bodyOf ;
+.use "Route" ActionResult Respond ;
 
 ' --------------------------------------------------------------------------------------------------
 ' GET page-load pipeline: Task ( LoadResult a )
-
 '' Lifts a value into a succeeded 200 OK LoadResult Task.
-.loadOk ( a -- ( Task ( LoadResult a ) ) ) [ okResult of ] ::
-'' Returns a 303 redirect LoadResult Task for the given location.
-.loadRedirect ( Str -- ( Task ( LoadResult a ) ) ) [ redirectResult of ] ::
-'' Returns an error LoadResult Task with the given HTTP status code and message.
-.loadError ( Num Str -- ( Task ( LoadResult a ) ) ) [ errorResult of ] ::
-'' Returns a 500 Internal Server Error LoadResult Task.
-.loadServerError ( -- ( Task ( LoadResult a ) ) ) [ 500 "Internal server error." loadError ] ::
-'' Returns a 404 Not Found LoadResult Task with the given message.
-.loadNotFound ( Str -- ( Task ( LoadResult a ) ) ) [ 404 swap loadError ] ::
-'' Returns a 403 Forbidden LoadResult Task with the given message.
-.loadForbidden ( Str -- ( Task ( LoadResult a ) ) ) [ 403 swap loadError ] ::
+..def loadOk ( a -- ( Task ( LoadResult a ) ) ) okResult of ;
 
-.eitherToLoaded ( ( Either e a ) Num Str -- ( LoadResult a ) ) [
+'' Returns a 303 redirect LoadResult Task for the given location.
+..def loadRedirect ( Str -- ( Task ( LoadResult a ) ) ) redirectResult of ;
+
+'' Returns an error LoadResult Task with the given HTTP status code and message.
+..def loadError ( Num Str -- ( Task ( LoadResult a ) ) ) errorResult of ;
+
+'' Returns a 500 Internal Server Error LoadResult Task.
+..def loadServerError ( -- ( Task ( LoadResult a ) ) )
+  500 "Internal server error." loadError
+;
+
+'' Returns a 404 Not Found LoadResult Task with the given message.
+..def loadNotFound ( Str -- ( Task ( LoadResult a ) ) ) 404 swap loadError ;
+
+'' Returns a 403 Forbidden LoadResult Task with the given message.
+..def loadForbidden ( Str -- ( Task ( LoadResult a ) ) ) 403 swap loadError ;
+
+.def eitherToLoaded ( ( Either e a ) Num Str -- ( LoadResult a ) )
   Left _ _ -> [ drop ] dip2 errorResult,
   Right _ _ -> drop2 Right>> okResult
-] ::
+;
 
 '' Converts a Task Either into a LoadResult Task, mapping Left to an HTTP error status and message.
-.orHttpError ( ( Task ( Either e a ) ) Num Str -- ( Task ( LoadResult a ) ) ) [
+..def orHttpError ( ( Task ( Either e a ) ) Num Str -- ( Task ( LoadResult a ) ) )
   [ eitherToLoaded ] cons cons map
-] ::
+;
 
 '' Converts a Task Either into a LoadResult Task, mapping Left to 500 Internal Server Error.
-.orServerError ( ( Task ( Either e a ) ) -- ( Task ( LoadResult a ) ) ) [
+..def orServerError ( ( Task ( Either e a ) ) -- ( Task ( LoadResult a ) ) )
   500 "Internal server error." orHttpError
-] ::
+;
 
-.maybeToLoaded ( ( Maybe a ) Str -- ( LoadResult a ) ) [
+.def maybeToLoaded ( ( Maybe a ) Str -- ( LoadResult a ) )
   Just _ -> drop Just>> okResult,
   Nothing _ -> nip 404 swap errorResult
-] ::
+;
 
 '' Converts a Maybe into a LoadResult Task, turning Nothing into a 404 error with the given message.
-.requireFound ( ( Maybe a ) Str -- ( Task ( LoadResult a ) ) ) [
-  maybeToLoaded of
-] ::
+..def requireFound ( ( Maybe a ) Str -- ( Task ( LoadResult a ) ) ) maybeToLoaded of ;
 
-.eitherMaybeToLoaded ( ( Either e ( Maybe a ) ) Num Str Str -- ( LoadResult a ) ) [
+.def eitherMaybeToLoaded ( ( Either e ( Maybe a ) ) Num Str Str -- ( LoadResult a ) )
   Left _ _ _ -> drop [ drop ] dip2 errorResult,
   Right _ _ _ -> [ drop2 Right>> ] dip maybeToLoaded
-] ::
+;
 
 '' Maps Left to an HTTP error (status, error message) and Right Nothing to a 404 error (not-found message).
-.orNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( LoadResult a ) ) ) [
+..def orNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( LoadResult a ) ) )
   [ eitherMaybeToLoaded ] cons cons cons map
-] ::
+;
 
 '' Maps Left to 500 Internal Server Error and Right Nothing to a 404 error with the given message.
-.orFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( LoadResult a ) ) ) [
+..def orFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( LoadResult a ) ) )
   [ 500 "Internal server error." ] dip orNotFound
-] ::
+;
 
-.stepLoaded ( ( LoadResult a ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) ) [
+.def stepLoaded ( ( LoadResult a ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) )
   LoadOk _ -> [ LoadOk>> drop ] dip call,
   LoadRedirect _ -> drop LoadRedirect>> LoadRedirect of,
   LoadError _ -> drop LoadError>> LoadError of
-] ::
+;
 
 '' Chains a fallible page-load step, short-circuiting on LoadRedirect or LoadError.
-.thenLoad ( ( Task ( LoadResult a ) ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) ) [
+..def thenLoad ( ( Task ( LoadResult a ) ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) )
   [ stepLoaded ] cons chain
-] ::
+;
 
 '' Maps a pure transformation over the loaded value of a LoadResult Task.
-.mapLoad ( ( Task ( LoadResult a ) ) ( a -- b ) -- ( Task ( LoadResult b ) ) ) [
+..def mapLoad ( ( Task ( LoadResult a ) ) ( a -- b ) -- ( Task ( LoadResult b ) ) )
   [ map ] cons map
-] ::
+;
 
-.combineLoaded ( ( LoadResult b ) a ( a b -- c ) -- ( LoadResult c ) ) [
+.def combineLoaded ( ( LoadResult b ) a ( a b -- c ) -- ( LoadResult c ) )
   LoadOk _ _ -> [ LoadOk>> drop ] dip2 [ swap ] dip call okResult,
   LoadRedirect _ _ -> drop2 LoadRedirect>> LoadRedirect,
   LoadError _ _ -> drop2 LoadError>> LoadError
-] ::
+;
 
-.runWithLoaded ( a ( a -- ( Task ( LoadResult b ) ) ) ( a b -- c ) -- ( Task ( LoadResult c ) ) ) [
+.def runWithLoaded ( a ( a -- ( Task ( LoadResult b ) ) ) ( a b -- c ) -- ( Task ( LoadResult c ) ) )
   [ over swap call ] dip
   [ swap ] dip [ combineLoaded ] cons cons map
-] ::
+;
 
 '' Runs a loaded step on the current pipeline value and folds its result into the next state.
-.withLoaded (
+..def withLoaded (
   ( Task ( LoadResult a ) )
   ( a -- ( Task ( LoadResult b ) ) )
   ( a b -- c )
   -- ( Task ( LoadResult c ) )
-) [
+)
   [ runWithLoaded ] cons cons thenLoad
-] ::
+;
 
-.liftLoadEither ( a ( a -- ( Task ( Either e b ) ) ) Num Str -- ( Task ( LoadResult b ) ) ) [
+.def liftLoadEither ( a ( a -- ( Task ( Either e b ) ) ) Num Str -- ( Task ( LoadResult b ) ) )
   [ call ] dip2 orHttpError
-] ::
+;
 
 '' Runs a fallible Task Either step, mapping Left to (status, message), and folds Right into the state.
-.withLoadEither (
+..def withLoadEither (
   ( Task ( LoadResult a ) )
   ( a -- ( Task ( Either e b ) ) )
   Num Str
   ( a b -- c )
   -- ( Task ( LoadResult c ) )
-) [
+)
   [ [ liftLoadEither ] cons cons cons ] dip withLoaded
-] ::
+;
 
 '' Runs a fallible Task Either step, mapping Left to 500 Internal Server Error, and folds Right into the state.
-.withLoad (
+..def withLoad (
   ( Task ( LoadResult a ) )
   ( a -- ( Task ( Either e b ) ) )
   ( a b -- c )
   -- ( Task ( LoadResult c ) )
-) [
+)
   [ 500 "Internal server error." ] dip withLoadEither
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Method action pipeline: Task ( Either ActionResult a )
-
 '' Lifts a value into a continuing method-action pipeline Task (Right).
-.actOk ( a -- ( Task ( Either ActionResult a ) ) ) [ Right of ] ::
-'' Short-circuits a method-action pipeline with an ActionResult (Left).
-.actReturn ( ActionResult -- ( Task ( Either ActionResult a ) ) ) [ Left of ] ::
-'' Short-circuits a method-action pipeline with a 303 redirect Response.
-.actRedirect ( Str -- ( Task ( Either ActionResult a ) ) ) [ redirect Respond actReturn ] ::
-'' Short-circuits a method-action pipeline with an HTTP error Response.
-.actError ( Num Str -- ( Task ( Either ActionResult a ) ) ) [ errorResponse Respond actReturn ] ::
-'' Short-circuits a method-action pipeline with a 500 Internal Server Error Response.
-.actServerError ( -- ( Task ( Either ActionResult a ) ) ) [ 500 "Internal server error." actError ] ::
-'' Short-circuits a method-action pipeline with a 404 Not Found Response.
-.actNotFound ( Str -- ( Task ( Either ActionResult a ) ) ) [ 404 swap actError ] ::
-'' Short-circuits a method-action pipeline with a 403 Forbidden Response.
-.actForbidden ( Str -- ( Task ( Either ActionResult a ) ) ) [ 403 swap actError ] ::
+..def actOk ( a -- ( Task ( Either ActionResult a ) ) ) Right of ;
 
-.eitherToAct ( ( Either e a ) Num Str -- ( Either ActionResult a ) ) [
+'' Short-circuits a method-action pipeline with an ActionResult (Left).
+..def actReturn ( ActionResult -- ( Task ( Either ActionResult a ) ) ) Left of ;
+
+'' Short-circuits a method-action pipeline with a 303 redirect Response.
+..def actRedirect ( Str -- ( Task ( Either ActionResult a ) ) ) redirect Respond actReturn ;
+
+'' Short-circuits a method-action pipeline with an HTTP error Response.
+..def actError ( Num Str -- ( Task ( Either ActionResult a ) ) )
+  errorResponse Respond actReturn
+;
+
+'' Short-circuits a method-action pipeline with a 500 Internal Server Error Response.
+..def actServerError ( -- ( Task ( Either ActionResult a ) ) )
+  500 "Internal server error." actError
+;
+
+'' Short-circuits a method-action pipeline with a 404 Not Found Response.
+..def actNotFound ( Str -- ( Task ( Either ActionResult a ) ) ) 404 swap actError ;
+
+'' Short-circuits a method-action pipeline with a 403 Forbidden Response.
+..def actForbidden ( Str -- ( Task ( Either ActionResult a ) ) ) 403 swap actError ;
+
+.def eitherToAct ( ( Either e a ) Num Str -- ( Either ActionResult a ) )
   Left _ _ -> [ drop ] dip2 errorResponse Respond Left,
   Right _ _ -> drop2 Right>> Right
-] ::
+;
 
 '' Converts a Task Either into an action pipeline, mapping Left to an HTTP error ActionResult.
-.actOrError ( ( Task ( Either e a ) ) Num Str -- ( Task ( Either ActionResult a ) ) ) [
+..def actOrError ( ( Task ( Either e a ) ) Num Str -- ( Task ( Either ActionResult a ) ) )
   [ eitherToAct ] cons cons map
-] ::
+;
 
 '' Converts a Task Either into an action pipeline, mapping Left to 500 Internal Server Error.
-.actOrServerError ( ( Task ( Either e a ) ) -- ( Task ( Either ActionResult a ) ) ) [
+..def actOrServerError ( ( Task ( Either e a ) ) -- ( Task ( Either ActionResult a ) ) )
   500 "Internal server error." actOrError
-] ::
+;
 
-.maybeToAct ( ( Maybe a ) Str -- ( Either ActionResult a ) ) [
+.def maybeToAct ( ( Maybe a ) Str -- ( Either ActionResult a ) )
   Just _ -> drop Just>> Right,
   Nothing _ -> nip 404 swap errorResponse Respond Left
-] ::
+;
 
 '' Converts a Maybe into an action pipeline, turning Nothing into a 404 error ActionResult.
-.actRequireFound ( ( Maybe a ) Str -- ( Task ( Either ActionResult a ) ) ) [
+..def actRequireFound ( ( Maybe a ) Str -- ( Task ( Either ActionResult a ) ) )
   maybeToAct of
-] ::
+;
 
-.eitherMaybeToAct ( ( Either e ( Maybe a ) ) Num Str Str -- ( Either ActionResult a ) ) [
+.def eitherMaybeToAct ( ( Either e ( Maybe a ) ) Num Str Str -- ( Either ActionResult a ) )
   Left _ _ _ -> drop [ drop ] dip2 errorResponse Respond Left,
   Right _ _ _ -> [ drop2 Right>> ] dip maybeToAct
-] ::
+;
 
 '' Maps Left to an HTTP error ActionResult and Right Nothing to a 404 ActionResult.
-.actOrNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( Either ActionResult a ) ) ) [
+..def actOrNotFound ( ( Task ( Either e ( Maybe a ) ) ) Num Str Str -- ( Task ( Either ActionResult a ) ) )
   [ eitherMaybeToAct ] cons cons cons map
-] ::
+;
 
 '' Maps Left to 500 Internal Server Error and Right Nothing to a 404 ActionResult with the given message.
-.actOrFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( Either ActionResult a ) ) ) [
+..def actOrFound ( ( Task ( Either e ( Maybe a ) ) ) Str -- ( Task ( Either ActionResult a ) ) )
   [ 500 "Internal server error." ] dip actOrNotFound
-] ::
+;
 
-.stepAct ( ( Either ActionResult a ) ( a -- ( Task ( Either ActionResult b ) ) ) -- ( Task ( Either ActionResult b ) ) ) [
+.def stepAct ( ( Either ActionResult a ) ( a -- ( Task ( Either ActionResult b ) ) ) -- ( Task ( Either ActionResult b ) ) )
   Left _ -> drop Left>> Left of,
   Right _ -> [ Right>> ] dip call
-] ::
+;
 
 '' Chains an action pipeline step, short-circuiting if an ActionResult was already returned.
-.thenAct ( ( Task ( Either ActionResult a ) ) ( a -- ( Task ( Either ActionResult b ) ) ) -- ( Task ( Either ActionResult b ) ) ) [
+..def thenAct ( ( Task ( Either ActionResult a ) ) ( a -- ( Task ( Either ActionResult b ) ) ) -- ( Task ( Either ActionResult b ) ) )
   [ stepAct ] cons chain
-] ::
+;
 
 '' Maps a pure transformation over the continuing value of an action pipeline.
-.mapAct ( ( Task ( Either ActionResult a ) ) ( a -- b ) -- ( Task ( Either ActionResult b ) ) ) [
+..def mapAct ( ( Task ( Either ActionResult a ) ) ( a -- b ) -- ( Task ( Either ActionResult b ) ) )
   [ map ] cons map
-] ::
+;
 
-.combineAct ( ( Either ActionResult b ) a ( a b -- c ) -- ( Either ActionResult c ) ) [
+.def combineAct ( ( Either ActionResult b ) a ( a b -- c ) -- ( Either ActionResult c ) )
   Left _ _ -> drop2 Left>> Left,
   Right _ _ -> [ Right>> ] dip2 [ swap ] dip call Right
-] ::
+;
 
-.runWithAct ( a ( a -- ( Task ( Either ActionResult b ) ) ) ( a b -- c ) -- ( Task ( Either ActionResult c ) ) ) [
+.def runWithAct ( a ( a -- ( Task ( Either ActionResult b ) ) ) ( a b -- c ) -- ( Task ( Either ActionResult c ) ) )
   [ over swap call ] dip
   [ swap ] dip [ combineAct ] cons cons map
-] ::
+;
 
 '' Runs an action step on the current pipeline value and folds its result into the next state.
-.withAct (
+..def withAct (
   ( Task ( Either ActionResult a ) )
   ( a -- ( Task ( Either ActionResult b ) ) )
   ( a b -- c )
   -- ( Task ( Either ActionResult c ) )
-) [
+)
   [ runWithAct ] cons cons thenAct
-] ::
+;
 
-.liftActEither ( a ( a -- ( Task ( Either e b ) ) ) Num Str -- ( Task ( Either ActionResult b ) ) ) [
+.def liftActEither ( a ( a -- ( Task ( Either e b ) ) ) Num Str -- ( Task ( Either ActionResult b ) ) )
   [ call ] dip2 actOrError
-] ::
+;
 
 '' Runs a fallible Task Either step inside an action pipeline, mapping Left to (status, message), and folds Right into the state.
-.withActEither (
+..def withActEither (
   ( Task ( Either ActionResult a ) )
   ( a -- ( Task ( Either e b ) ) )
   Num Str
   ( a b -- c )
   -- ( Task ( Either ActionResult c ) )
-) [
+)
   [ [ liftActEither ] cons cons cons ] dip withAct
-] ::
+;
 
 '' Runs a fallible Task Either step inside an action pipeline, mapping Left to 500 Internal Server Error, and folds Right into the state.
-.withActOk (
+..def withActOk (
   ( Task ( Either ActionResult a ) )
   ( a -- ( Task ( Either e b ) ) )
   ( a b -- c )
   -- ( Task ( Either ActionResult c ) )
-) [
+)
   [ 500 "Internal server error." ] dip withActEither
-] ::
+;
 
-.unwrapAction ( ( Either ActionResult ActionResult ) -- ActionResult ) [
+.def unwrapAction ( ( Either ActionResult ActionResult ) -- ActionResult )
   Left -> Left>>,
   Right -> Right>>
-] ::
+;
 
 '' Unwraps a completed Either ActionResult ActionResult pipeline into a final Task ActionResult.
-.finishAct ( ( Task ( Either ActionResult ActionResult ) ) -- ( Task ActionResult ) ) [
+..def finishAct ( ( Task ( Either ActionResult ActionResult ) ) -- ( Task ActionResult ) )
   [ unwrapAction ] map
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
-
-.loadedSummary ( ( LoadResult Num ) -- Str ) [
+.def loadedSummary ( ( LoadResult Num ) -- Str )
   LoadOk -> LoadOk>> [ show ] [ show ] bis ":" swap concat concat,
   LoadRedirect -> LoadRedirect>> [ show ] [ ] bis "->" swap concat concat,
   LoadError -> LoadError>> [ show ] [ ] bis "!" swap concat concat
-] ::
+;
 
-.actionSummary ( ActionResult -- Str ) [
+.def actionSummary ( ActionResult -- Str )
   Respond -> Respond>> [ statusOf show ] [ bodyOf ] bi ":" swap concat concat,
   _ -> drop "render"
-] ::
+;
 
-.actSummary ( ( Either ActionResult Num ) -- Str ) [
+.def actSummary ( ( Either ActionResult Num ) -- Str )
   Left -> Left>> actionSummary,
   Right -> Right>> show "ok:" swap concat
-] ::
+;
 
-"loadEitherOk" < "42:200" > [ 42 Right 500 "down" eitherToLoaded loadedSummary ] ?
-"loadEitherErr" < "500!down" > [ "boom" Left 500 "down" eitherToLoaded loadedSummary ] ?
-"loadMaybeJust" < "7:200" > [ 7 Just Right 500 "down" "miss" eitherMaybeToLoaded loadedSummary ] ?
-"loadMaybeNothing" < "404!miss" > [ Nothing Right 500 "down" "miss" eitherMaybeToLoaded loadedSummary ] ?
-"loadMaybeErr" < "503!down" > [ "db" Left 503 "down" "miss" eitherMaybeToLoaded loadedSummary ] ?
-"combineLoadedData" < "15:200" > [ 5 okResult 10 [ add ] combineLoaded loadedSummary ] ?
-"combineLoadedRedirect" < "303->/login" > [ "/login" redirectResult 10 [ add ] combineLoaded loadedSummary ] ?
-"combineLoadedError" < "403!no" > [ 403 "no" errorResult 10 [ add ] combineLoaded loadedSummary ] ?
+.test "loadEitherOk" < "42:200" > 42 Right 500 "down" eitherToLoaded loadedSummary ;
 
-"actEitherOk" < "ok:9" > [ 9 Right 500 "down" eitherToAct actSummary ] ?
-"actEitherErr" < "500:down" > [ "err" Left 500 "down" eitherToAct actSummary ] ?
-"actMaybeJust" < "ok:3" > [ 3 Just Right 500 "down" "gone" eitherMaybeToAct actSummary ] ?
-"actMaybeNothing" < "404:gone" > [ Nothing Right 500 "down" "gone" eitherMaybeToAct actSummary ] ?
-"actMaybeErr" < "500:down" > [ "err" Left 500 "down" "gone" eitherMaybeToAct actSummary ] ?
-"combineActRight" < "ok:12" > [ 4 Right 8 [ add ] combineAct actSummary ] ?
-"combineActLeft" < "303:/back" > [ "/back" redirect Respond Left 8 [ add ] combineAct actSummary ] ?
-"unwrapLeft" < "303:/a" > [ "/a" redirect Respond Left unwrapAction actionSummary ] ?
-"unwrapRight" < "303:/b" > [ "/b" redirect Respond Right unwrapAction actionSummary ] ?
+.test "loadEitherErr" < "500!down" > "boom" Left 500 "down" eitherToLoaded loadedSummary ;
+
+.test "loadMaybeJust" < "7:200" >
+  7 Just Right 500 "down" "miss" eitherMaybeToLoaded loadedSummary
+;
+
+.test "loadMaybeNothing" < "404!miss" >
+  Nothing Right 500 "down" "miss" eitherMaybeToLoaded loadedSummary
+;
+
+.test "loadMaybeErr" < "503!down" >
+  "db" Left 503 "down" "miss" eitherMaybeToLoaded loadedSummary
+;
+
+.test "combineLoadedData" < "15:200" > 5 okResult 10 [ add ] combineLoaded loadedSummary ;
+
+.test "combineLoadedRedirect" < "303->/login" >
+  "/login" redirectResult 10 [ add ] combineLoaded loadedSummary
+;
+
+.test "combineLoadedError" < "403!no" >
+  403 "no" errorResult 10 [ add ] combineLoaded loadedSummary
+;
+
+.test "actEitherOk" < "ok:9" > 9 Right 500 "down" eitherToAct actSummary ;
+
+.test "actEitherErr" < "500:down" > "err" Left 500 "down" eitherToAct actSummary ;
+
+.test "actMaybeJust" < "ok:3" > 3 Just Right 500 "down" "gone" eitherMaybeToAct actSummary ;
+
+.test "actMaybeNothing" < "404:gone" >
+  Nothing Right 500 "down" "gone" eitherMaybeToAct actSummary
+;
+
+.test "actMaybeErr" < "500:down" > "err" Left 500 "down" "gone" eitherMaybeToAct actSummary ;
+
+.test "combineActRight" < "ok:12" > 4 Right 8 [ add ] combineAct actSummary ;
+
+.test "combineActLeft" < "303:/back" >
+  "/back" redirect Respond Left 8 [ add ] combineAct actSummary
+;
+
+.test "unwrapLeft" < "303:/a" > "/a" redirect Respond Left unwrapAction actionSummary ;
+
+.test "unwrapRight" < "303:/b" > "/b" redirect Respond Right unwrapAction actionSummary ;

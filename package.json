@@ -1,6 +1,6 @@
 {
   "name": "@plylang/kit",
-  "version": "1.2.0",
+  "version": "3.0.0",
   "license": "MIT",
   "description": "Services and pages the server draws.",
   "type": "module",
@@ -24,26 +24,26 @@
     "source": "src",
     "foreign": "foreign",
     "out": "dist",
-    "language": 2,
+    "language": 3,
     "entry": "Kit"
   },
   "dependencies": {
-    "@plylang/arrays": "^1.0.1",
-    "@plylang/css": "^1.1.0",
-    "@plylang/dom": "^1.1.0",
-    "@plylang/effect": "^1.1.0",
-    "@plylang/either": "^1.0.1",
-    "@plylang/map": "^1.0.1",
-    "@plylang/maybe": "^1.0.1",
-    "@plylang/prelude": "^2.1.0",
-    "@plylang/reactive": "^1.0.3",
-    "@plylang/refs": "^1.0.1",
-    "@plylang/strings": "^1.0.1",
-    "@plylang/task": "^1.1.0",
+    "@plylang/arrays": "^3.0.0",
+    "@plylang/css": "^3.0.0",
+    "@plylang/dom": "^3.0.0",
+    "@plylang/effect": "^3.0.0",
+    "@plylang/either": "^3.0.0",
+    "@plylang/map": "^3.0.0",
+    "@plylang/maybe": "^3.0.0",
+    "@plylang/prelude": "^3.0.0",
+    "@plylang/reactive": "^3.0.0",
+    "@plylang/refs": "^3.0.0",
+    "@plylang/strings": "^3.0.0",
+    "@plylang/task": "^3.0.0",
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
-    "@plylang/plylang": "^2.1.0",
+    "@plylang/plylang": "^3.0.0",
     "happy-dom": "^15.11.7"
   },
   "exports": {

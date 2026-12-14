@@ -1,303 +1,287 @@
 '' A page renders HTML markup. An endpoint answers with a response. A layout wraps the pages under it.
 '' Every page and layout is typed: loaders pass domain values directly to view and head.
 
-(
-  Route, Page, Endpoint, PageRoute, EndpointRoute, Layout, PageView, LayoutView,
-  ActionResult, Respond, Render, renderView, renderPage, renderResult,
-  methodHandler, page, pageWith, pageFull, endpoint,
-  onMethod, onGet, onPost, onPut, onPatch, onDelete,
-  withHead, layout, layoutWith, staticRoute, paths,
-  routeId, routePattern
-) @
-
-"@plylang/prelude" ( map, of, prepend ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing ) ~
-"@plylang/map" ( Map, emptyMap, insert ) ~
-"@plylang/task" ( Task ) ~
-"@plylang/dom" ( Html ) ~
-"Route/Pattern" ( Pattern, parsePattern ) ~
-"Http/Context" ( Context ) ~
-"Route/LoadResult" ( LoadResult, okResult, statusResult ) ~
-"Http/Response" ( Response ) ~
-"Html/Document" ( HeadPatch, emptyPatch, mergePatch ) ~
+.use "@plylang/prelude" map of prepend ;
+.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/map" Map emptyMap insert ;
+.use "@plylang/task" Task ;
+.use "@plylang/dom" Html ;
+.use "Route/Pattern" Pattern parsePattern ;
+.use "Http/Context" Context ;
+.use "Route/LoadResult" LoadResult okResult statusResult ;
+.use "Http/Response" Response ;
+.use "Html/Document" HeadPatch emptyPatch mergePatch ;
 
 '' Rendered body HTML and document head patch returned by a page route.
-.PageView (
-  PageView
-    .body ( Html Unit )
-    .head HeadPatch
-) ;
+..data PageView .body (Html Unit) .head HeadPatch ;
 
 '' Wrapper quotation and document head patch returned by a layout.
-.LayoutView (
-  LayoutView
-    .wrap ( ( Html Unit ) -- ( Html Unit ) )
-    .head HeadPatch
-) ;
+..data LayoutView .wrap ((Html Unit) -- (Html Unit)) .head HeadPatch ;
 
 '' What a method handler returns. Respond goes out unchanged.
 '' Render draws a typed PageView inside the route's layouts.
-.ActionResult (
-  Respond Response
-  | Render ( LoadResult PageView )
-) ;
+..data ActionResult | Respond Response | Render (LoadResult PageView) ;
 
 '' Constructs a Render ActionResult from body HTML, a head patch, and an HTTP status code.
-.renderView ( ( Html Unit ) HeadPatch Num -- ActionResult ) [
+..def renderView ( ( Html Unit ) HeadPatch Num -- ActionResult )
   [ PageView ] dip statusResult Render
-] ::
+;
 
 '' Constructs a 200 OK Render ActionResult from body HTML and a head patch.
-.renderPage ( ( Html Unit ) HeadPatch -- ActionResult ) [
-  200 renderView
-] ::
+..def renderPage ( ( Html Unit ) HeadPatch -- ActionResult ) 200 renderView ;
 
 '' Wraps a LoadResult PageView as an ActionResult.
-.renderResult ( ( LoadResult PageView ) -- ActionResult ) [
-  Render
-] ::
+..def renderResult ( ( LoadResult PageView ) -- ActionResult ) Render ;
 
 '' A typed layout loader that produces a LayoutView for wrapping nested routes.
-.Layout ( s. Layout ( ( Context s ) -- ( Task ( LoadResult LayoutView ) ) ) ) ;
+..data Layout s | Layout ((Context s) -- (Task (LoadResult LayoutView))) ;
 
 '' Definition of an HTML page route, including pattern, loader/renderer, method handlers, layouts, and static config.
-.PageRoute ( s.
-  PageRoute
-    .id Str
-    .pattern Pattern
-    .render ( ( Context s ) -- ( Task ( LoadResult PageView ) ) )
-    .handlers ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) )
-    .layouts ( Array ( Layout s ) )
-    .isStatic Bool
-    .paths ( Maybe ( -- ( Task ( Array ( Map Str Str ) ) ) ) )
-) ;
+..data PageRoute s
+  .id Str
+  .pattern Pattern
+  .render ((Context s) -- (Task (LoadResult PageView)))
+  .handlers (Map Str ((Context s) -- (Task ActionResult)))
+  .layouts (Array (Layout s))
+  .isStatic Bool
+  .paths (Maybe (-- (Task (Array (Map Str Str)))))
+;
 
 '' Definition of an API/endpoint route handling specific HTTP methods.
-.EndpointRoute ( s.
-  EndpointRoute
-    .id Str
-    .pattern Pattern
-    .handlers ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) )
-    .isStatic Bool
-) ;
+..data EndpointRoute s
+  .id Str
+  .pattern Pattern
+  .handlers (Map Str ((Context s) -- (Task ActionResult)))
+  .isStatic Bool
+;
 
 '' A Kit route: either an HTML page route or a method-dispatched endpoint route.
-.Route ( s. Page ( PageRoute s ) | Endpoint ( EndpointRoute s ) ) ;
+..data Route s | Page (PageRoute s) | Endpoint (EndpointRoute s) ;
 
 '' Builds a single-entry method-handler map for an HTTP method name and handler.
-.methodHandler ( Str ( ( Context s ) -- ( Task ActionResult ) ) -- ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) ) [
+..def methodHandler ( Str ( ( Context s ) -- ( Task ActionResult ) ) -- ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) )
   emptyMap unrot insert
-] ::
+;
 
-.buildPageView (
+.def buildPageView (
   d ( Context s ) ( ( Context s ) d -- ( Html Unit ) ) ( ( Context s ) d -- HeadPatch )
   -- PageView
-) [
+)
   [ swap dup2 ] dip2
   [ call ] dip
   swap [ call ] dip
   swap PageView
-] ::
+;
 
-.finishTypedPage (
+.def finishTypedPage (
   ( LoadResult d ) ( Context s ) ( ( Context s ) d -- ( Html Unit ) ) ( ( Context s ) d -- HeadPatch )
   -- ( LoadResult PageView )
-) [
+)
   [ buildPageView ] cons cons cons map
-] ::
+;
 
-.runTypedPage (
+.def runTypedPage (
   ( Context s )
   ( ( Context s ) -- ( Task ( LoadResult d ) ) )
   ( ( Context s ) d -- ( Html Unit ) )
   ( ( Context s ) d -- HeadPatch )
   -- ( Task ( LoadResult PageView ) )
-) [
+)
   [ [ over swap call swap ] dip ] dip
   [ finishTypedPage ] cons cons cons map
-] ::
+;
 
 '' Creates a page route with a pattern, async loader, view renderer, and head patch builder.
-.pageFull (
+..def pageFull (
   Str
   ( ( Context s ) -- ( Task ( LoadResult d ) ) )
   ( ( Context s ) d -- ( Html Unit ) )
   ( ( Context s ) d -- HeadPatch )
   -- ( Route s )
-) [
+)
   [ runTypedPage ] cons cons cons
   [ dup parsePattern ] dip
   emptyMap <> false Nothing
   PageRoute Page
-] ::
+;
 
-.quietHead ( ( Context s ) d -- HeadPatch ) [ drop2 emptyPatch ] ::
+.def quietHead ( ( Context s ) d -- HeadPatch ) drop2 emptyPatch ;
 
 '' Creates a page route with a pattern, async loader, and view renderer (empty head patch).
-.pageWith (
+..def pageWith (
   Str
   ( ( Context s ) -- ( Task ( LoadResult d ) ) )
   ( ( Context s ) d -- ( Html Unit ) )
   -- ( Route s )
-) [
+)
   [ quietHead ] pageFull
-] ::
+;
 
-.unitLoad ( ( Context s ) -- ( Task ( LoadResult Unit ) ) ) [
-  drop unit okResult of
-] ::
+.def unitLoad ( ( Context s ) -- ( Task ( LoadResult Unit ) ) ) drop unit okResult of ;
 
-.plainView ( ( Context s ) Unit ( ( Context s ) -- ( Html Unit ) ) -- ( Html Unit ) ) [
+.def plainView ( ( Context s ) Unit ( ( Context s ) -- ( Html Unit ) ) -- ( Html Unit ) )
   [ drop ] dip call
-] ::
+;
 
 '' Creates a page route from a pattern and synchronous view renderer.
-.page ( Str ( ( Context s ) -- ( Html Unit ) ) -- ( Route s ) ) [
+..def page ( Str ( ( Context s ) -- ( Html Unit ) ) -- ( Route s ) )
   [ unitLoad ] swap [ plainView ] cons pageWith
-] ::
+;
 
 '' Creates an endpoint route from a pattern and a map of HTTP method handlers.
-.endpoint ( Str ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Route s ) ) [
+..def endpoint ( Str ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Route s ) )
   over parsePattern swap false EndpointRoute Endpoint
-] ::
+;
 
 '' Registers or replaces an HTTP method handler on a page or endpoint route.
-.onMethod ( ( Route s ) Str ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) [
+..def onMethod ( ( Route s ) Str ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) )
   Page _ _ -> [ Page>> dup handlers>> ] dip2 insert >>handlers Page,
   Endpoint _ _ -> [ Endpoint>> dup handlers>> ] dip2 insert >>handlers Endpoint
-] ::
+;
 
 '' Registers a GET handler on a route.
-.onGet ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) [ "GET" swap onMethod ] ::
+..def onGet ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) )
+  "GET" swap onMethod
+;
+
 '' Registers a POST handler on a route.
-.onPost ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) [ "POST" swap onMethod ] ::
+..def onPost ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) )
+  "POST" swap onMethod
+;
+
 '' Registers a PUT handler on a route.
-.onPut ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) [ "PUT" swap onMethod ] ::
+..def onPut ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) )
+  "PUT" swap onMethod
+;
+
 '' Registers a PATCH handler on a route.
-.onPatch ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) [ "PATCH" swap onMethod ] ::
+..def onPatch ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) )
+  "PATCH" swap onMethod
+;
+
 '' Registers a DELETE handler on a route.
-.onDelete ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) [ "DELETE" swap onMethod ] ::
+..def onDelete ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) )
+  "DELETE" swap onMethod
+;
 
-.patchPageView ( PageView HeadPatch -- PageView ) [
-  over head>> swap mergePatch >>head
-] ::
+.def patchPageView ( PageView HeadPatch -- PageView ) over head>> swap mergePatch >>head ;
 
-.applyHeadToLoad ( ( LoadResult PageView ) HeadPatch -- ( LoadResult PageView ) ) [
+.def applyHeadToLoad ( ( LoadResult PageView ) HeadPatch -- ( LoadResult PageView ) )
   [ patchPageView ] cons map
-] ::
+;
 
-.runWithHead (
+.def runWithHead (
   ( Context s )
   ( ( Context s ) -- ( Task ( LoadResult PageView ) ) )
   ( ( Context s ) -- HeadPatch )
   -- ( Task ( LoadResult PageView ) )
-) [
+)
   [ over swap call ] dip
   [ swap ] dip call
   [ applyHeadToLoad ] cons map
-] ::
+;
 
 '' Overrides or adds head fields on any page route (page, pageWith, or pageFull).
-.withHead ( ( Route s ) ( ( Context s ) -- HeadPatch ) -- ( Route s ) ) [
+..def withHead ( ( Route s ) ( ( Context s ) -- HeadPatch ) -- ( Route s ) )
   Page _ ->
     [ Page>> dup render>> ] dip
     [ runWithHead ] cons cons >>render Page,
   Endpoint _ -> drop
-] ::
+;
 
-.addLayout ( ( Route s ) ( Layout s ) -- ( Route s ) ) [
+.def addLayout ( ( Route s ) ( Layout s ) -- ( Route s ) )
   Page _ -> [ Page>> dup layouts>> ] dip prepend >>layouts Page,
   Endpoint _ -> drop
-] ::
+;
 
-.wrapped ( ( Array ( Route s ) ) ( Layout s ) -- ( Array ( Route s ) ) ) [
+.def wrapped ( ( Array ( Route s ) ) ( Layout s ) -- ( Array ( Route s ) ) )
   [ addLayout ] cons map
-] ::
+;
 
-.wrapLayoutBody (
+.def wrapLayoutBody (
   ( Html Unit ) ( Context s ) d ( ( Context s ) d ( Html Unit ) -- ( Html Unit ) )
   -- ( Html Unit )
-) [
+)
   [ rot ] dip call
-] ::
+;
 
-.buildLayoutView (
+.def buildLayoutView (
   d ( Context s )
   ( ( Context s ) d ( Html Unit ) -- ( Html Unit ) )
   ( ( Context s ) d -- HeadPatch )
   -- LayoutView
-) [
+)
   [ swap dup2 ] dip2
   [ [ wrapLayoutBody ] cons cons cons ] dip
   swap [ call ] dip
   swap LayoutView
-] ::
+;
 
-.finishTypedLayout (
+.def finishTypedLayout (
   ( LoadResult d ) ( Context s )
   ( ( Context s ) d ( Html Unit ) -- ( Html Unit ) )
   ( ( Context s ) d -- HeadPatch )
   -- ( LoadResult LayoutView )
-) [
+)
   [ buildLayoutView ] cons cons cons map
-] ::
+;
 
-.runTypedLayout (
+.def runTypedLayout (
   ( Context s )
   ( ( Context s ) -- ( Task ( LoadResult d ) ) )
   ( ( Context s ) d ( Html Unit ) -- ( Html Unit ) )
   ( ( Context s ) d -- HeadPatch )
   -- ( Task ( LoadResult LayoutView ) )
-) [
+)
   [ [ over swap call swap ] dip ] dip
   [ finishTypedLayout ] cons cons cons map
-] ::
+;
 
 '' Builds a layout transform with an async loader, body wrapper, and head patch builder.
-.layoutWith (
+..def layoutWith (
   ( ( Context s ) -- ( Task ( LoadResult d ) ) )
   ( ( Context s ) d ( Html Unit ) -- ( Html Unit ) )
   ( ( Context s ) d -- HeadPatch )
   -- ( ( Array ( Route s ) ) -- ( Array ( Route s ) ) )
-) [
+)
   [ runTypedLayout ] cons cons cons Layout [ wrapped ] cons
-] ::
+;
 
-.plainLayoutBody (
+.def plainLayoutBody (
   ( Context s ) Unit ( Html Unit ) ( ( Context s ) ( Html Unit ) -- ( Html Unit ) )
   -- ( Html Unit )
-) [
+)
   [ nip ] dip call
-] ::
+;
 
 '' Builds a layout transform from a synchronous body wrapper quotation.
-.layout (
+..def layout (
   ( ( Context s ) ( Html Unit ) -- ( Html Unit ) )
   -- ( ( Array ( Route s ) ) -- ( Array ( Route s ) ) )
-) [
+)
   [ unitLoad ] swap [ plainLayoutBody ] cons [ quietHead ] layoutWith
-] ::
+;
 
 '' Marks a route for static prerendering at build time.
-.staticRoute ( ( Route s ) -- ( Route s ) ) [
+..def staticRoute ( ( Route s ) -- ( Route s ) )
   Page -> Page>> true >>isStatic Page,
   Endpoint -> Endpoint>> true >>isStatic Endpoint
-] ::
+;
 
 '' Addresses of a template that captures. Without them that template is not prerendered.
-.paths ( ( Route s ) ( -- ( Task ( Array ( Map Str Str ) ) ) ) -- ( Route s ) ) [
+..def paths ( ( Route s ) ( -- ( Task ( Array ( Map Str Str ) ) ) ) -- ( Route s ) )
   Page _ -> [ Page>> ] dip Just >>paths Page,
   Endpoint _ -> drop
-] ::
+;
 
 '' Returns the route's string identifier (its pattern string).
-.routeId ( ( Route s ) -- Str ) [
+..def routeId ( ( Route s ) -- Str )
   Page -> Page>> id>>,
   Endpoint -> Endpoint>> id>>
-] ::
+;
 
 '' Returns the route's compiled Pattern.
-.routePattern ( ( Route s ) -- Pattern ) [
+..def routePattern ( ( Route s ) -- Pattern )
   Page -> Page>> pattern>>,
   Endpoint -> Endpoint>> pattern>>
-] ::
+;

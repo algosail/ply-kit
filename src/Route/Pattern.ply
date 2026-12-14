@@ -1,43 +1,38 @@
 '' A route pattern. A static piece, one segment, or a tail that must stand last.
 
-(
-  Segment, Static, Affix, Param, Rest, Pattern,
-  parsePattern, matchPattern, comparePatterns, href, safeLocalPath, hasCaptures, decodeSegment, encodeUri
-) @
-
-"@plylang/prelude" (
-  Ordering, LT, EQ, GT,
-  equal, notEqual, lt, between, compare, max, concat, add, sub, inc, dec, not, and, or,
-  map, filter, any, all, fold, size, isEmpty, show
-) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, isJust, fromMaybe, whenMaybe ) ~
-"@plylang/strings" (
-  length, split, startsWith, endsWith, stripPrefix, stripSuffix,
-  contains, indexOf, slice, skip .strSkip, charAt, joinWith
-) ~
-"@plylang/arrays" ( index, last, take, skip, zipWith ) ~
-"@plylang/map" ( Map, emptyMap, insert, lookup, union ) ~
-"@plylang/effect" ( catch, message ) ~
+.use "@plylang/prelude"
+  Ordering LT EQ GT equal notEqual lt between compare max concat add sub inc dec not and or map
+  filter any all fold size isEmpty show
+;
+.use "@plylang/maybe" Maybe Just Nothing isJust fromMaybe whenMaybe ;
+.use "@plylang/strings"
+  length split startsWith endsWith stripPrefix stripSuffix contains indexOf slice skip .strSkip
+  charAt joinWith
+;
+.use "@plylang/arrays" index last take skip zipWith ;
+.use "@plylang/map" Map emptyMap insert lookup union ;
+.use "@plylang/effect" catch message ;
 
 '' A single parsed route path segment: literal static text, prefixed/suffixed parameter, named parameter, or trailing rest capture.
-.Segment (
-  Static Str
+..data Segment
+  | Static Str
   | Affix .prefix Str .name Str .suffix Str
   | Param Str
   | Rest Str
-) ;
+;
 
 '' Compiled route pattern represented as an ordered array of path Segments.
-.Pattern ( Array Segment ) -
+..alias Pattern = (Array Segment) ;
 
 '' Percent-decodes a single URL path or form segment.
-.decodeSegment ( Str -- Str ) **
-.encodePart ( Str -- Str ) **
+..foreign decodeSegment ( Str -- Str ) ;
+
+.foreign encodePart ( Str -- Str ) ;
 
 '' A whole URI. A segment uses encodePart, which also encodes the slashes.
-.encodeUri ( Str -- Str ) **
+..foreign encodeUri ( Str -- Str ) ;
 
-.identChar ( Str -- Bool ) [
+.def identChar ( Str -- Bool )
   dup "_" equal
   [ drop true ]
   [ dup "0" "9" between
@@ -48,25 +43,25 @@
       if ]
     if ]
   if
-] ::
+;
 
-.stepped ( Str Num ( Maybe Str ) -- Bool ) [
+.def stepped ( Str Num ( Maybe Str ) -- Bool )
   _ _ Just ->
     Just>> identChar
     [ inc identFrom ]
     [ drop2 false ]
     if,
   _ _ Nothing -> drop2 drop false
-] ::
+;
 
-.identFrom ( Str Num -- Bool ) [
+.def identFrom ( Str Num -- Bool )
   dup pick length lt
   [ dup2 charAt stepped ]
   [ drop2 true ]
   if
-] ::
+;
 
-.identStart ( Str -- Bool ) [
+.def identStart ( Str -- Bool )
   dup "_" equal
   [ drop true ]
   [ dup "A" "Z" between
@@ -74,14 +69,14 @@
     [ "a" "z" between ]
     if ]
   if
-] ::
+;
 
-.startsWell ( ( Maybe Str ) -- Bool ) [
+.def startsWell ( ( Maybe Str ) -- Bool )
   Just -> Just>> identStart,
   Nothing -> drop false
-] ::
+;
 
-.identName ( Str -- Bool ) [
+.def identName ( Str -- Bool )
   dup "" equal
   [ drop false ]
   [ dup 0 charAt startsWell
@@ -89,36 +84,34 @@
     [ drop false ]
     if ]
   if
-] ::
+;
 
-.filled ( Str -- Bool ) [ "" notEqual ] ::
+.def filled ( Str -- Bool ) "" notEqual ;
 
-.pieces ( Str -- ( Array Str ) ) [
-  "/" split [ filled ] filter
-] ::
+.def pieces ( Str -- ( Array Str ) ) "/" split [ filled ] filter ;
 
-.identEnd ( Str Num -- Num ) [
+.def identEnd ( Str Num -- Num )
   dup pick length lt
   [ dup2 charAt
     [ Just -> Just>> identChar [ inc identEnd ] [ nip ] if,
       Nothing -> drop nip ] call ]
   [ nip ]
   if
-] ::
+;
 
-.splitColon ( Str Num -- Str Str ) [
+.def splitColon ( Str Num -- Str Str )
   dup2 [ 0 ] dip slice
   [ inc strSkip ] dip
   swap
-] ::
+;
 
-.badSuffix ( Str -- Bool ) [
+.def badSuffix ( Str -- Bool )
   dup "?" endsWith
   over asksBraces or
   swap ":" contains or
-] ::
+;
 
-.parseAffixName ( Str Str -- Segment ) [
+.def parseAffixName ( Str Str -- Segment )
   dup 1 identEnd
   dup2 [ 0 ] dip slice
   [ strSkip ] dip swap
@@ -129,9 +122,9 @@
     [ Affix ]
     if ]
   if
-] ::
+;
 
-.parseAffix ( Str Str -- Segment ) [
+.def parseAffix ( Str Str -- Segment )
   over "" equal
   [ dup "{.+}" stripSuffix
     [ Just -> nip nip Just>> Rest,
@@ -145,65 +138,65 @@
     [ nip Param ]
     if ]
   if
-] ::
+;
 
-.colonSegment ( Str -- Segment ) [
+.def colonSegment ( Str -- Segment )
   dup ":" indexOf
   [ Just -> Just>> splitColon parseAffix,
     Nothing -> drop Static ] call
-] ::
+;
 
-.asSegment ( Str -- Segment ) [
+.def asSegment ( Str -- Segment )
   dup "*" equal
   [ drop "*" Rest ]
   [ colonSegment ]
   if
-] ::
+;
 
-.bracketed ( Str -- Bool ) [
+.def bracketed ( Str -- Bool )
   dup "[[" startsWith
   [ "]]" endsWith ]
   [ drop false ]
   if
-] ::
+;
 
-.oldBracket ( Str -- Bool ) [
+.def oldBracket ( Str -- Bool )
   dup "[" startsWith
   [ "]" endsWith ]
   [ drop false ]
   if
-] ::
+;
 
-.isMarked ( Segment -- Bool ) [
+.def isMarked ( Segment -- Bool )
   Static -> Static>> bracketed,
   _ -> drop false
-] ::
+;
 
-.isOld ( Segment -- Bool ) [
+.def isOld ( Segment -- Bool )
   Static -> Static>> oldBracket,
   _ -> drop false
-] ::
+;
 
-.asksOptional ( Segment -- Bool ) [
+.def asksOptional ( Segment -- Bool )
   Param -> Param>> "?" endsWith,
   Rest -> Rest>> "?" endsWith,
   _ -> drop false
-] ::
+;
 
-.asksBraces ( Str -- Bool ) [
+.def asksBraces ( Str -- Bool )
   dup "{" contains
   [ drop true ]
   [ "}" contains ]
   if
-] ::
+;
 
-.asksRegexp ( Segment -- Bool ) [
+.def asksRegexp ( Segment -- Bool )
   Param -> Param>> asksBraces,
   Rest -> Rest>> asksBraces,
   _ -> drop false
-] ::
+;
 
-.namedWell ( Segment -- Bool ) [
+.def namedWell ( Segment -- Bool )
   Static -> drop true,
   Affix -> Affix>> drop nip identName,
   Param -> Param>> identName,
@@ -212,32 +205,30 @@
     [ drop true ]
     [ identName ]
     if
-] ::
+;
 
-.restSegment ( Segment -- Bool ) [
+.def restSegment ( Segment -- Bool )
   Rest -> drop true,
   _ -> drop false
-] ::
+;
 
-.earlyRest ( Pattern -- Bool ) [
+.def earlyRest ( Pattern -- Bool )
   dup isEmpty
   [ drop false ]
   [ dup size dec take [ restSegment ] any ]
   if
-] ::
+;
 
-.say ( Str Str -- Str ) [
-  swap "route pattern " swap concat ": " concat swap concat
-] ::
+.def say ( Str Str -- Str ) swap "route pattern " swap concat ": " concat swap concat ;
 
-.checkRule ( Str Pattern Str ( Pattern -- Bool ) -- ( Maybe Str ) ) [
+.def checkRule ( Str Pattern Str ( Pattern -- Bool ) -- ( Maybe Str ) )
   [ swap ] dip call
   [ say Just ]
   [ drop2 Nothing ]
   if
-] ::
+;
 
-.firstComplaint ( Str Pattern -- ( Maybe Str ) ) [
+.def firstComplaint ( Str Pattern -- ( Maybe Str ) )
   dup2 "[[lang]] is not a capture" [ [ isMarked ] any ] checkRule
   dup isJust [ nip nip ] [
     drop dup2 "a capture is :name, a tail is :name{.+} or *" [ [ isOld ] any ] checkRule
@@ -254,35 +245,31 @@
       ] if
     ] if
   ] if
-] ::
+;
 
-.parsed ( Pattern ( Maybe Str ) -- Pattern ) [
+.def parsed ( Pattern ( Maybe Str ) -- Pattern )
   _ Just -> nip Just>> throw,
   _ Nothing -> drop
-] ::
+;
 
 '' The pattern, or the reason it is refused.
-.parsePattern ( Str -- Pattern ) [
+..def parsePattern ( Str -- Pattern )
   dup pieces [ asSegment ] map
   tuck firstComplaint
   parsed
-] ::
+;
 
-.capture ( Segment -- Bool ) [
+.def capture ( Segment -- Bool )
   Static -> drop false,
   _ -> drop true
-] ::
+;
 
 '' Returns true if a route pattern string contains any parameter or rest captures.
-.hasCaptures ( Str -- Bool ) [
-  parsePattern [ capture ] any
-] ::
+..def hasCaptures ( Str -- Bool ) parsePattern [ capture ] any ;
 
-.partsOf ( Str -- ( Array Str ) ) [
-  pieces [ decodeSegment ] map
-] ::
+.def partsOf ( Str -- ( Array Str ) ) pieces [ decodeSegment ] map ;
 
-.matchAffix ( Str Str Str Str -- ( Maybe ( Map Str Str ) ) ) [
+.def matchAffix ( Str Str Str Str -- ( Maybe ( Map Str Str ) ) )
   rot
   [ rot stripPrefix ] dip
   swap
@@ -295,183 +282,174 @@
           if,
         Nothing -> drop2 Nothing ] call,
     Nothing -> drop drop2 Nothing ] call
-] ::
+;
 
-.paired ( Segment Str -- ( Maybe ( Map Str Str ) ) ) [
+.def paired ( Segment Str -- ( Maybe ( Map Str Str ) ) )
   Static _ -> [ Static>> ] dip equal emptyMap whenMaybe,
   Affix _ -> [ Affix>> ] dip matchAffix,
   Param _ -> [ emptyMap swap Param>> ] dip insert Just,
   Rest _ -> [ emptyMap swap Rest>> ] dip insert Just
-] ::
+;
 
-.accept ( ( Maybe ( Map Str Str ) ) ( Maybe ( Map Str Str ) ) -- ( Maybe ( Map Str Str ) ) ) [
+.def accept ( ( Maybe ( Map Str Str ) ) ( Maybe ( Map Str Str ) ) -- ( Maybe ( Map Str Str ) ) )
   Just Just -> [ Just>> ] bia union Just,
   _ _ -> drop2 Nothing
-] ::
+;
 
-.meetRow ( Pattern ( Array Str ) -- ( Maybe ( Map Str Str ) ) ) [
+.def meetRow ( Pattern ( Array Str ) -- ( Maybe ( Map Str Str ) ) )
   over size over size equal
   [ [ paired ] zipWith emptyMap Just [ accept ] fold ]
   [ drop2 Nothing ]
   if
-] ::
+;
 
-.fixedPattern ( Pattern -- Pattern ) [
-  dup size dec take
-] ::
+.def fixedPattern ( Pattern -- Pattern ) dup size dec take ;
 
-.restName ( Pattern -- Str ) [
+.def restName ( Pattern -- Str )
   last
   [ Just -> Just>> [ Rest -> Rest>>, _ -> drop "*" ] call,
     Nothing -> drop "*" ] call
-] ::
+;
 
-.addTail ( ( Maybe ( Map Str Str ) ) Str ( Array Str ) -- ( Maybe ( Map Str Str ) ) ) [
+.def addTail ( ( Maybe ( Map Str Str ) ) Str ( Array Str ) -- ( Maybe ( Map Str Str ) ) )
   Just _ _ -> [ Just>> ] dip2 "/" joinWith insert Just,
   Nothing _ _ -> drop2 drop Nothing
-] ::
+;
 
-.splitAt ( ( Array Str ) Num -- ( Array Str ) ( Array Str ) ) [
-  dup2 take unrot skip
-] ::
+.def splitAt ( ( Array Str ) Num -- ( Array Str ) ( Array Str ) ) dup2 take unrot skip ;
 
-.takeRest ( Pattern ( Array Str ) Num -- ( Maybe ( Map Str Str ) ) ) [
+.def takeRest ( Pattern ( Array Str ) Num -- ( Maybe ( Map Str Str ) ) )
   splitAt
   rot dup restName
   [ fixedPattern ] dip
   rot swap
   [ swap meetRow ] dip2
   swap addTail
-] ::
+;
 
-.matchRest ( Pattern ( Array Str ) -- ( Maybe ( Map Str Str ) ) ) [
+.def matchRest ( Pattern ( Array Str ) -- ( Maybe ( Map Str Str ) ) )
   over size dec
   dup2 [ size ] dip lt not
   [ takeRest ]
   [ drop2 drop Nothing ]
   if
-] ::
+;
 
-.endsRest ( Pattern -- Bool ) [
+.def endsRest ( Pattern -- Bool )
   last
   [ Just -> Just>> restSegment,
     Nothing -> drop false ] call
-] ::
+;
 
 '' Matches a compiled Pattern against a URL pathname, returning captured parameters on success.
-.matchPattern ( Pattern Str -- ( Maybe ( Map Str Str ) ) ) [
+..def matchPattern ( Pattern Str -- ( Maybe ( Map Str Str ) ) )
   partsOf
   over endsRest
   [ matchRest ]
   [ meetRow ]
   if
-] ::
+;
 
-.precision ( Segment -- Num ) [
+.def precision ( Segment -- Num )
   Static -> drop 3,
   Affix -> drop 2,
   Param -> drop 1,
   Rest -> drop 0
-] ::
+;
 
-.precisionAt ( Pattern Num -- Num ) [
+.def precisionAt ( Pattern Num -- Num )
   index
   [ Just -> Just>> precision,
     Nothing -> drop 0.5 ] call
-] ::
+;
 
 '' LT when the lower pattern is the more exact one at this index.
-.orderAt ( Pattern Pattern Num -- Ordering ) [
+.def orderAt ( Pattern Pattern Num -- Ordering )
   dup rot swap precisionAt
   swap rot swap precisionAt
   compare
-] ::
+;
 
-.longer ( Pattern Pattern -- Num ) [
-  [ size ] bia max
-] ::
+.def longer ( Pattern Pattern -- Num ) [ size ] bia max ;
 
-.stepOrder ( Pattern Pattern Num Num -- Ordering ) [
+.def stepOrder ( Pattern Pattern Num Num -- Ordering )
   [ pick pick pick orderAt ] dip
   swap dup EQ equal
   [ drop swap inc swap orderFrom ]
   [ nip nip nip nip ]
   if
-] ::
+;
 
-.orderFrom ( Pattern Pattern Num Num -- Ordering ) [
+.def orderFrom ( Pattern Pattern Num Num -- Ordering )
   dup2 equal
   [ drop2 drop2 EQ ]
   [ stepOrder ]
   if
-] ::
+;
 
 '' The earlier pattern is the more exact one.
-.comparePatterns ( Pattern Pattern -- Ordering ) [
-  dup2 longer 0 swap orderFrom
-] ::
-"literalFirst" < "LT" > [
+..def comparePatterns ( Pattern Pattern -- Ordering ) dup2 longer 0 swap orderFrom ;
+
+.example "literalFirst" < "LT" >
   "/blog/new" parsePattern
   "/blog/:slug" parsePattern
   comparePatterns
   show
-] ??
+;
 
-.keptPart ( ( Maybe Str ) -- ( Maybe Str ) ) [
-  [ "" notEqual ] filter
-] ::
+.def keptPart ( ( Maybe Str ) -- ( Maybe Str ) ) [ "" notEqual ] filter ;
 
-.encodeRest ( Str -- Str ) [
-  "/" split [ encodePart ] map "/" joinWith
-] ::
+.def encodeRest ( Str -- Str ) "/" split [ encodePart ] map "/" joinWith ;
 
-.affixHref ( ( Map Str Str ) Str Str Str -- ( Maybe Str ) ) [
+.def affixHref ( ( Map Str Str ) Str Str Str -- ( Maybe Str ) )
   [ swapd lookup keptPart [ encodePart ] map ] dip
   swap
   [ Just -> Just>> swap concat concat Just,
     Nothing -> drop drop2 Nothing ] call
-] ::
+;
 
-.hrefPart ( ( Map Str Str ) Segment -- ( Maybe Str ) ) [
+.def hrefPart ( ( Map Str Str ) Segment -- ( Maybe Str ) )
   _ Static -> nip Static>> Just,
   _ Affix -> Affix>> affixHref,
   _ Param -> Param>> lookup keptPart [ encodePart ] map,
   _ Rest -> Rest>> lookup keptPart [ encodeRest ] map
-] ::
+;
 
-.hrefJoin ( ( Maybe Str ) ( Maybe Str ) -- ( Maybe Str ) ) [
+.def hrefJoin ( ( Maybe Str ) ( Maybe Str ) -- ( Maybe Str ) )
   Just Just -> [ Just>> ] bia swap "/" concat swap concat Just,
   _ _ -> drop2 Nothing
-] ::
+;
 
-.hrefOnto ( ( Maybe Str ) Segment ( Map Str Str ) -- ( Maybe Str ) ) [
+.def hrefOnto ( ( Maybe Str ) Segment ( Map Str Str ) -- ( Maybe Str ) )
   rot swapd [ hrefPart ] dip swap hrefJoin
-] ::
+;
 
-.rooted ( ( Maybe Str ) -- ( Maybe Str ) ) [
+.def rooted ( ( Maybe Str ) -- ( Maybe Str ) )
   Just -> Just>> dup "" equal [ drop "/" Just ] [ Just ] if,
   Nothing ->
-] ::
+;
 
 '' Instantiates a route pattern string with parameter values, URL-encoding captures; Nothing if any capture is missing or empty.
-.href ( Str ( Map Str Str ) -- ( Maybe Str ) ) [
+..def href ( Str ( Map Str Str ) -- ( Maybe Str ) )
   [ hrefOnto ] cons
   swap parsePattern "" Just rot fold
   rooted
-] ::
-"linked" < "/blog/hello" > [
+;
+
+.example "linked" < "/blog/hello" >
   "/blog/:slug"
   emptyMap "slug" "hello" insert
   href "" fromMaybe
-] ??
-"linkedTail" < "/files/a/b" > [
+;
+
+.example "linkedTail" < "/files/a/b" >
   "/files/:path{.+}"
   emptyMap "path" "a/b" insert
   href "" fromMaybe
-] ??
+;
 
 '' A path that starts with a slash, and is not a host or a backslash.
-.openLocal ( Str -- ( Maybe Str ) ) [
+.def openLocal ( Str -- ( Maybe Str ) )
   dup "//" startsWith
   [ drop Nothing ]
   [ dup "\\" contains
@@ -479,94 +457,96 @@
     [ Just ]
     if ]
   if
-] ::
+;
 
 '' Validates that a path is a safe local redirect target (starts with /, not //, and contains no backslashes).
-.safeLocalPath ( Str -- ( Maybe Str ) ) [
+..def safeLocalPath ( Str -- ( Maybe Str ) )
   dup "/" startsWith
   [ openLocal ]
   [ drop Nothing ]
   if
-] ::
-"local" < "/blog" > [ "/blog" safeLocalPath "" fromMaybe ] ??
-"remote" < "" > [ "//evil.test" safeLocalPath "" fromMaybe ] ??
+;
 
-.atParam ( ( Maybe ( Map Str Str ) ) Str -- Str ) [
+.example "local" < "/blog" > "/blog" safeLocalPath "" fromMaybe ;
+
+.example "remote" < "" > "//evil.test" safeLocalPath "" fromMaybe ;
+
+.def atParam ( ( Maybe ( Map Str Str ) ) Str -- Str )
   swap
   [ Just -> Just>> swap lookup "?" fromMaybe,
     Nothing -> drop2 "?" ] call
-] ::
+;
 
 '' A capture comes back decoded.
-"slug" < "hello" > [
+.test "slug" < "hello" >
   "/blog/:slug" parsePattern
   "/blog/hello" matchPattern
   "slug" atParam
-] ?
+;
 
-"decoded" < "a b" > [
+.test "decoded" < "a b" >
   "/blog/:slug" parsePattern
   "/blog/a%20b" matchPattern
   "slug" atParam
-] ?
+;
 
 '' Two captures stay in one map.
-"two" < "one/two" > [
+.test "two" < "one/two" >
   "/a/:x/:y" parsePattern
   "/a/one/two" matchPattern
   dup "x" atParam
   swap "y" atParam
   "/" swap concat concat
-] ?
+;
 
-"tail" < "a/b" > [
+.test "tail" < "a/b" >
   "/files/:path{.+}" parsePattern
   "/files/a/b" matchPattern
   "path" atParam
-] ?
+;
 
-"marked" < "route pattern [[lang]]: [[lang]] is not a capture" > [
+.test "marked" < "route pattern [[lang]]: [[lang]] is not a capture" >
   [ "[[lang]]" parsePattern drop "" ]
   [ message ] catch
-] ?
+;
 
-"early" < "route pattern /files/:path{.+}/next: a rest segment must come last" > [
+.test "early" < "route pattern /files/:path{.+}/next: a rest segment must come last" >
   [ "/files/:path{.+}/next" parsePattern drop "" ]
   [ message ] catch
-] ?
+;
 
-"affixPrefixMatch" < "systems" > [
+.example "affixPrefixMatch" < "systems" >
   "/@:space" parsePattern
   "/@systems" matchPattern
   "space" atParam
-] ??
+;
 
-"affixPrefixRejectsBare" < "?" > [
+.test "affixPrefixRejectsBare" < "?" >
   "/@:space" parsePattern
   "/@" matchPattern
   "space" atParam
-] ?
+;
 
-"affixPrefixAndSuffix" < "2" > [
+.example "affixPrefixAndSuffix" < "2" >
   "/v:ver.json" parsePattern
   "/v2.json" matchPattern
   "ver" atParam
-] ??
+;
 
-"affixPriorityOverParam" < "LT" > [
+.test "affixPriorityOverParam" < "LT" >
   "/@:space" parsePattern
   "/:root" parsePattern
   comparePatterns show
-] ?
+;
 
-"staticPriorityOverAffix" < "LT" > [
+.test "staticPriorityOverAffix" < "LT" >
   "/@featured" parsePattern
   "/@:space" parsePattern
   comparePatterns show
-] ?
+;
 
-"affixHref" < "/@systems/rust" > [
+.example "affixHref" < "/@systems/rust" >
   "/@:space/:page"
   emptyMap "space" "systems" insert "page" "rust" insert
   href "" fromMaybe
-] ??
+;

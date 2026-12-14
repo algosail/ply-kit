@@ -1,18 +1,17 @@
 '' The one browser script. Loading this module starts navigation, optional /live sync, and hydrates islands.
 
-( hydratePage ) @
+.use "@plylang/task" Promise ;
+.use "Client/Navigate" startNavigation startLiveSync ;
 
-"@plylang/task" ( Promise ) ~
-"Client/Navigate" ( startNavigation, startLiveSync ) ~
+.foreign hasLiveMeta ( -- Bool ) ;
 
-.hasLiveMeta ( -- Bool ) **
-.mountBodyIslands ( -- ( Promise Unit ) ) **
+.foreign mountBodyIslands ( -- ( Promise Unit ) ) ;
 
 '' Starts client navigation, connects /live sync when enabled, and mounts all body islands.
-.hydratePage ( -- ( Promise Unit ) ) [
+..def hydratePage ( -- ( Promise Unit ) )
   startNavigation
   hasLiveMeta [ startLiveSync ] [ ] if
   mountBodyIslands
-] ::
+;
 
-hydratePage .booted ( Promise Unit ) :
+.val booted ( (Promise Unit) ) hydratePage ;

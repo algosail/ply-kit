@@ -1,152 +1,147 @@
 '' Client-side navigation, partial fragment swaps, history scroll restoration, and /live reconnection.
 '' Written in Ply using Html/Fragment (isValidFragmentName), Live/Event (liveUrl), and Http/Json.
 
-( startNavigation, startLiveSync ) @
+.use "@plylang/prelude" equal notEqual lt gte inc concat not and filter chain fold ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
+.use "@plylang/strings" contains split ;
+.use "@plylang/arrays" head ;
+.use "@plylang/map" Map emptyMap insert lookup ;
+.use "@plylang/effect" Effect perform ;
+.use "@plylang/refs" Ref new read write modify modify_ ;
+.use "Http/Json" Json jsonFromStr atJson strOfJson numOfJson ;
+.use "Html/Fragment" isValidFragmentName ;
+.use "Live/Event" liveUrl ;
 
-"@plylang/prelude" ( equal, notEqual, lt, gte, inc, concat, not, and, filter, chain, fold ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
-"@plylang/strings" ( contains, split ) ~
-"@plylang/arrays" ( head ) ~
-"@plylang/map" ( Map, emptyMap, insert, lookup ) ~
-"@plylang/effect" ( Effect, perform ) ~
-"@plylang/refs" ( Ref, new, read, write, modify, modify_ ) ~
-"Http/Json" ( Json, jsonFromStr, atJson, strOfJson, numOfJson ) ~
-"Html/Fragment" ( isValidFragmentName ) ~
-"Live/Event" ( liveUrl ) ~
+.foreign FormBody ;
 
-.FormBody () *
+.data UrlParts .href Str .origin Str .pathSearch Str ;
 
-.UrlParts (
-  UrlParts
-    .href Str
-    .origin Str
-    .pathSearch Str
-) ;
+.data HistoryMark | NoMark | PageMark Num | PartMark Str ;
 
-.HistoryMark (
-    NoMark
-  | PageMark Num
-  | PartMark Str
-) ;
+.data HtmlResp
+  .status Num
+  .contentType Str
+  .landed Str
+  .html Str
+;
 
-.HtmlResp (
-  HtmlResp
-    .status Num
-    .contentType Str
-    .landed Str
-    .html Str
-) ;
+.data ClickInfo
+  .href Str
+  .skip Bool
+  .into Str
+  .mode Str
+;
 
-.ClickInfo (
-  ClickInfo
-    .href Str
-    .skip Bool
-    .into Str
-    .mode Str
-) ;
+.data SubmitInfo
+  .action Str
+  .method Str
+  .skip Bool
+  .into Str
+  .mode Str
+  .query Str
+  .body FormBody
+;
 
-.SubmitInfo (
-  SubmitInfo
-    .action Str
-    .method Str
-    .skip Bool
-    .into Str
-    .mode Str
-    .query Str
-    .body FormBody
-) ;
+.data SwapReq
+  .id Str
+  .mode Str
+  .url Str
+  .method Str
+  .body FormBody
+;
 
-.SwapReq (
-  SwapReq
-    .id Str
-    .mode Str
-    .url Str
-    .method Str
-    .body FormBody
-) ;
+.data PageReq
+  .url Str
+  .push Bool
+  .method Str
+  .body FormBody
+  .run Num
+;
 
-.PageReq (
-  PageReq
-    .url Str
-    .push Bool
-    .method Str
-    .body FormBody
-    .run Num
-) ;
+.data LiveMsg .data Str .event Str .retry (Maybe Num) ;
 
-.LiveMsg (
-  LiveMsg
-    .data Str
-    .event Str
-    .retry ( Maybe Num )
-) ;
+.foreign hasDocument ( -- Bool ) ;
 
-.hasDocument ( -- Bool ) **
-.hasWebSocket ( -- Bool ) **
-.locationHref ( -- Str ) **
-.locationOrigin ( -- Str ) **
-.locationPathSearch ( -- Str ) **
-.goLocation ( Str -- ) **
-.reloadLocation ( -- ) **
-.resolveUrl ( Str Str -- ( Maybe UrlParts ) ) **
-.scrollY ( -- Num ) **
-.scrollToY ( Num -- ) **
-.setScrollManual ( -- ) **
-.historyMark ( -- HistoryMark ) **
-.pushHistory ( HistoryMark Str -- ) **
-.replaceHistory ( HistoryMark -- ) **
-.hasRegion ( Str -- Bool ) **
-.allPartIds ( -- ( Array Str ) ) **
-.applyRegionHtml ( Str Str Str ( Effect Unit ) -- Bool ) **
-.applyPageHtml ( Str ( Effect Unit ) ( Effect Unit ) -- Bool ) **
-.noBody ( -- FormBody ) **
-.runFetchHtml ( Str Str Str FormBody ( HtmlResp -- ( Effect Unit ) ) ( Effect Unit ) -- ) **
-.listenClicks ( ( ClickInfo ( Effect Unit ) -- ( Effect Unit ) ) -- ) **
-.listenSubmits ( ( SubmitInfo ( Effect Unit ) -- ( Effect Unit ) ) -- ) **
-.listenPop ( ( HistoryMark -- ( Effect Unit ) ) -- ) **
-.openLiveSocket ( Str ( Effect Unit ) ( Str -- ( Effect Unit ) ) ( Effect Unit ) -- ) **
-.scheduleMs ( Num ( Effect Unit ) -- ) **
+.foreign hasWebSocket ( -- Bool ) ;
+
+.foreign locationHref ( -- Str ) ;
+
+.foreign locationOrigin ( -- Str ) ;
+
+.foreign locationPathSearch ( -- Str ) ;
+
+.foreign goLocation ( Str -- ) ;
+
+.foreign reloadLocation ( -- ) ;
+
+.foreign resolveUrl ( Str Str -- ( Maybe UrlParts ) ) ;
+
+.foreign scrollY ( -- Num ) ;
+
+.foreign scrollToY ( Num -- ) ;
+
+.foreign setScrollManual ( -- ) ;
+
+.foreign historyMark ( -- HistoryMark ) ;
+
+.foreign pushHistory ( HistoryMark Str -- ) ;
+
+.foreign replaceHistory ( HistoryMark -- ) ;
+
+.foreign hasRegion ( Str -- Bool ) ;
+
+.foreign allPartIds ( -- ( Array Str ) ) ;
+
+.foreign applyRegionHtml ( Str Str Str ( Effect Unit ) -- Bool ) ;
+
+.foreign applyPageHtml ( Str ( Effect Unit ) ( Effect Unit ) -- Bool ) ;
+
+.foreign noBody ( -- FormBody ) ;
+
+.foreign runFetchHtml ( Str Str Str FormBody ( HtmlResp -- ( Effect Unit ) ) ( Effect Unit ) -- ) ;
+
+.foreign listenClicks ( ( ClickInfo ( Effect Unit ) -- ( Effect Unit ) ) -- ) ;
+
+.foreign listenSubmits ( ( SubmitInfo ( Effect Unit ) -- ( Effect Unit ) ) -- ) ;
+
+.foreign listenPop ( ( HistoryMark -- ( Effect Unit ) ) -- ) ;
+
+.foreign openLiveSocket ( Str ( Effect Unit ) ( Str -- ( Effect Unit ) ) ( Effect Unit ) -- ) ;
+
+.foreign scheduleMs ( Num ( Effect Unit ) -- ) ;
 
 ' --------------------------------------------------------------------------------------------------
 ' Module state
-
-false new .navOn ( Ref Bool ) :
-false new .liveOn ( Ref Bool ) :
-false new .liveWaiting ( Ref Bool ) :
-0 new .pageRun ( Ref Num ) :
-0 new .pageEntries ( Ref Num ) :
-emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
+.val navOn ( (Ref Bool) ) false new ;
+.val liveOn ( (Ref Bool) ) false new ;
+.val liveWaiting ( (Ref Bool) ) false new ;
+.val pageRun ( (Ref Num) ) 0 new ;
+.val pageEntries ( (Ref Num) ) 0 new ;
+.val pageScroll ( (Ref (Map Num Num)) ) emptyMap new ;
 
 ' --------------------------------------------------------------------------------------------------
 ' Pure helpers
-
-.normMode ( Str -- Str ) [
+.def normMode ( Str -- Str )
   "append" -> ,
   "prepend" -> ,
   _ -> drop "replace"
-] ::
+;
 
-.withQuery ( Str Str -- Str ) [
+.def withQuery ( Str Str -- Str )
   dup "" equal
   [ drop ]
   [ [ "#" split head "" fromMaybe "?" split head "" fromMaybe ] dip
     "?" swap concat concat ]
   if
-] ::
+;
 
-.nonNegNum ( ( Maybe Num ) -- ( Maybe Num ) ) [
-  [ 0 gte ] filter
-] ::
+.def nonNegNum ( ( Maybe Num ) -- ( Maybe Num ) ) [ 0 gte ] filter ;
 
-.jsonStrField ( Json Str -- ( Maybe Str ) ) [
-  atJson [ strOfJson ] chain
-] ::
+.def jsonStrField ( Json Str -- ( Maybe Str ) ) atJson [ strOfJson ] chain ;
 
-.jsonNumField ( Json Str -- ( Maybe Num ) ) [
-  atJson [ numOfJson ] chain
-] ::
+.def jsonNumField ( Json Str -- ( Maybe Num ) ) atJson [ numOfJson ] chain ;
 
-.decodeLiveJson ( Json -- ( Maybe LiveMsg ) ) [
+.def decodeLiveJson ( Json -- ( Maybe LiveMsg ) )
   dup "data" jsonStrField
   [ Just ->
       Just>>
@@ -154,37 +149,34 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
       rot "retry" jsonNumField nonNegNum
       LiveMsg Just,
     Nothing -> drop2 Nothing ] call
-] ::
+;
 
-.parseLiveFrame ( Str -- ( Maybe LiveMsg ) ) [
-  jsonFromStr [ decodeLiveJson ] chain
-] ::
+.def parseLiveFrame ( Str -- ( Maybe LiveMsg ) ) jsonFromStr [ decodeLiveJson ] chain ;
 
 ' --------------------------------------------------------------------------------------------------
 ' History & scroll tracking
-
-.stampInitial ( -- ) [
+.def stampInitial ( -- )
   historyMark
   [ NoMark -> drop pageEntries [ inc ] modify PageMark replaceHistory,
     PageMark -> drop,
     PartMark -> drop ] call
-] ::
+;
 
-.rememberScroll ( -- ) [
+.def rememberScroll ( -- )
   historyMark
   [ PageMark -> PageMark>> scrollY [ pageScroll ] dip2 [ insert ] cons cons modify_,
     _ -> drop ] call
-] ::
+;
 
-.placeScroll ( Bool -- ) [
+.def placeScroll ( Bool -- )
   [ 0 scrollToY ]
   [ historyMark
     [ PageMark -> PageMark>> pageScroll read swap lookup 0 fromMaybe scrollToY,
       _ -> drop 0 scrollToY ] call ]
   if
-] ::
+;
 
-.rememberPart ( SwapReq -- Unit ) [
+.def rememberPart ( SwapReq -- Unit )
   dup mode>> "replace" equal
   over method>> "GET" equal and
   over url>> locationHref notEqual and
@@ -192,12 +184,11 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
   [ drop ]
   if
   unit
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Partial region swap
-
-.onSwapResp ( HtmlResp SwapReq -- ( Effect Unit ) ) [
+.def onSwapResp ( HtmlResp SwapReq -- ( Effect Unit ) )
   [ over status>> 500 lt
     pick contentType>> "text/html" contains and
     [ [ [ id>> ] [ mode>> ] bi ] keep
@@ -207,48 +198,45 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
     [ drop2 ]
     if
     unit ] cons cons Effect
-] ::
+;
 
-.noopEffect ( -- ( Effect Unit ) ) [ [ unit ] Effect ] ::
+.def noopEffect ( -- ( Effect Unit ) ) [ unit ] Effect ;
 
-.runSwap ( SwapReq -- ) [
+.def runSwap ( SwapReq -- )
   [ [ url>> ] [ method>> ] [ id>> ] tri ] keep
   [ body>> ] [ [ onSwapResp ] cons ] bi
   noopEffect
   runFetchHtml
-] ::
+;
 
-.refreshPart ( Str -- ) [
+.def refreshPart ( Str -- )
   dup isValidFragmentName over hasRegion and
   [ "replace" locationHref "GET" noBody SwapReq runSwap ]
   [ drop ]
   if
-] ::
+;
 
-.refreshAll ( -- ) [
-  allPartIds unit [ refreshPart ] fold drop
-] ::
+.def refreshAll ( -- ) allPartIds unit [ refreshPart ] fold drop ;
 
 ' --------------------------------------------------------------------------------------------------
 ' Full page navigation
-
-.pushNext ( Bool Str -- Unit ) [
+.def pushNext ( Bool Str -- Unit )
   swap
   [ rememberScroll pageEntries [ inc ] modify PageMark swap pushHistory ]
   [ drop ]
   if
   unit
-] ::
+;
 
-.onPageDone ( PageReq -- Unit ) [
+.def onPageDone ( PageReq -- Unit )
   dup run>> pageRun read equal
   [ push>> placeScroll ]
   [ drop ]
   if
   unit
-] ::
+;
 
-.applyPage ( HtmlResp PageReq -- ) [
+.def applyPage ( HtmlResp PageReq -- )
   over landed>> unrot
   [ html>> ] dip
   pick over push>> swap [ pushNext ] cons cons Effect
@@ -257,9 +245,9 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
   [ drop ]
   [ goLocation ]
   if
-] ::
+;
 
-.onPageResp ( HtmlResp PageReq -- ( Effect Unit ) ) [
+.def onPageResp ( HtmlResp PageReq -- ( Effect Unit ) )
   [ dup run>> pageRun read equal
     [ over contentType>> "text/html" contains
       [ applyPage ]
@@ -268,38 +256,31 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
     [ drop2 ]
     if
     unit ] cons cons Effect
-] ::
+;
 
-.onPageErr ( PageReq -- Unit ) [
+.def onPageErr ( PageReq -- Unit )
   dup run>> pageRun read equal
   [ url>> goLocation ]
   [ drop ]
   if
   unit
-] ::
+;
 
-.runPage ( PageReq -- ) [
+.def runPage ( PageReq -- )
   [ [ url>> ] [ method>> ] bi "" ] keep
   [ body>> ] [ [ onPageResp ] cons ] [ [ onPageErr ] cons Effect ] tri
   runFetchHtml
-] ::
+;
 
-.openPage ( Str Bool Str FormBody -- ) [
-  pageRun [ inc ] modify PageReq runPage
-] ::
+.def openPage ( Str Bool Str FormBody -- ) pageRun [ inc ] modify PageReq runPage ;
 
 ' --------------------------------------------------------------------------------------------------
 ' Click, submit, and popstate handlers
+.def sameOrigin ( UrlParts -- Bool ) origin>> locationOrigin equal ;
 
-.sameOrigin ( UrlParts -- Bool ) [
-  origin>> locationOrigin equal
-] ::
+.def samePlace ( UrlParts -- Bool ) pathSearch>> locationPathSearch equal ;
 
-.samePlace ( UrlParts -- Bool ) [
-  pathSearch>> locationPathSearch equal
-] ::
-
-.handleClickUrl ( ClickInfo ( Effect Unit ) UrlParts -- ) [
+.def handleClickUrl ( ClickInfo ( Effect Unit ) UrlParts -- )
   dup sameOrigin
   [ pick into>> isValidFragmentName
     [ [ perform drop ] dip
@@ -312,32 +293,32 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
     if ]
   [ drop2 drop ]
   if
-] ::
+;
 
-.handleClick ( ClickInfo ( Effect Unit ) -- ( Effect Unit ) ) [
+.def handleClick ( ClickInfo ( Effect Unit ) -- ( Effect Unit ) )
   [ over href>> locationHref resolveUrl
     [ Just -> Just>> handleClickUrl,
       Nothing -> drop2 drop ] call
     unit ] cons cons Effect
-] ::
+;
 
-.submitSwap ( SubmitInfo UrlParts -- ) [
+.def submitSwap ( SubmitInfo UrlParts -- )
   over method>> "post" equal
   [ swap [ [ into>> ] [ mode>> normMode ] bi ] keep
     [ rot href>> "POST" ] dip body>> SwapReq runSwap ]
   [ swap [ [ into>> ] [ mode>> normMode ] bi ] keep
     [ rot href>> ] dip query>> withQuery "GET" noBody SwapReq runSwap ]
   if
-] ::
+;
 
-.submitPage ( SubmitInfo UrlParts -- ) [
+.def submitPage ( SubmitInfo UrlParts -- )
   over method>> "post" equal
   [ swap [ href>> true "POST" ] dip body>> openPage ]
   [ swap [ href>> ] dip query>> withQuery true "GET" noBody openPage ]
   if
-] ::
+;
 
-.handleSubmitUrl ( SubmitInfo ( Effect Unit ) UrlParts -- ) [
+.def handleSubmitUrl ( SubmitInfo ( Effect Unit ) UrlParts -- )
   dup sameOrigin
   [ [ perform drop ] dip
     over into>> isValidFragmentName
@@ -346,9 +327,9 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
     if ]
   [ drop2 drop ]
   if
-] ::
+;
 
-.handleSubmit ( SubmitInfo ( Effect Unit ) -- ( Effect Unit ) ) [
+.def handleSubmit ( SubmitInfo ( Effect Unit ) -- ( Effect Unit ) )
   [ over skip>>
     [ drop2 ]
     [ over action>> locationHref resolveUrl
@@ -356,9 +337,9 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
         Nothing -> drop2 drop ] call ]
     if
     unit ] cons cons Effect
-] ::
+;
 
-.handlePop ( HistoryMark -- ( Effect Unit ) ) [
+.def handlePop ( HistoryMark -- ( Effect Unit ) )
   [ [ PartMark ->
         PartMark>> dup isValidFragmentName over hasRegion and
         [ "replace" locationHref "GET" noBody SwapReq runSwap ]
@@ -367,10 +348,10 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
       PageMark -> drop locationHref false "GET" noBody openPage,
       NoMark -> drop reloadLocation ] call
     unit ] cons Effect
-] ::
+;
 
 '' Enables client-side navigation, partial fragment swaps, and history scroll restoration once per document.
-.startNavigation ( -- ) [
+..def startNavigation ( -- )
   hasDocument navOn read not and
   [ navOn true write
     setScrollManual
@@ -380,22 +361,21 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
     [ handlePop ] listenPop ]
   [ ]
   if
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' /live WebSocket reconnection
-
-.onLiveOpen ( Bool -- Unit ) [
+.def onLiveOpen ( Bool -- Unit )
   [ refreshAll ] [ ] if
   unit
-] ::
+;
 
-.updateRetry ( ( Ref Num ) ( Maybe Num ) -- ) [
+.def updateRetry ( ( Ref Num ) ( Maybe Num ) -- )
   _ Just -> Just>> write,
   _ Nothing -> drop2
-] ::
+;
 
-.onLiveMessage ( Str ( Ref Num ) -- ( Effect Unit ) ) [
+.def onLiveMessage ( Str ( Ref Num ) -- ( Effect Unit ) )
   [ swap parseLiveFrame
     [ Just ->
         Just>>
@@ -406,15 +386,15 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
         if,
       Nothing -> drop2 ] call
     unit ] cons cons Effect
-] ::
+;
 
-.fireReconnect ( ( Ref Num ) -- Unit ) [
+.def fireReconnect ( ( Ref Num ) -- Unit )
   liveWaiting false write
   read true swap connectLive
   unit
-] ::
+;
 
-.onLiveClose ( ( Ref Bool ) ( Ref Num ) -- Unit ) [
+.def onLiveClose ( ( Ref Bool ) ( Ref Num ) -- Unit )
   over read
   [ drop2 ]
   [ swap true write
@@ -425,47 +405,50 @@ emptyMap new .pageScroll ( Ref ( Map Num Num ) ) :
     if ]
   if
   unit
-] ::
+;
 
-.openWithRefs ( Str Bool ( Ref Num ) ( Ref Bool ) -- ) [
+.def openWithRefs ( Str Bool ( Ref Num ) ( Ref Bool ) -- )
   [ [ onLiveOpen ] cons Effect ] dip2
   [ dup [ onLiveMessage ] cons ] dip
   swap [ swap [ onLiveClose ] cons cons Effect ] dip
   swap openLiveSocket
-] ::
+;
 
-.connectLive ( Bool Num -- ) [
+.def connectLive ( Bool Num -- )
   new false new
   [ locationHref liveUrl ] dip3
   openWithRefs
-] ::
+;
 
 '' Connects the /live WebSocket once to refresh fragments on server push events and reconnect on close.
-.startLiveSync ( -- ) [
+..def startLiveSync ( -- )
   hasWebSocket liveOn read not and
   [ liveOn true write
     false 1000 connectLive ]
   [ ]
   if
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
+.test "modeAppend" < "append" > "append" normMode ;
 
-"modeAppend" < "append" > [ "append" normMode ] ?
-"modePrepend" < "prepend" > [ "prepend" normMode ] ?
-"modeDefault" < "replace" > [ "other" normMode ] ?
-"queryAttached" < "/search?q=1" > [ "/search?old=0#top" "q=1" withQuery ] ?
-"queryEmpty" < "/search" > [ "/search" "" withQuery ] ?
+.test "modePrepend" < "prepend" > "prepend" normMode ;
 
-"liveFramePart" < "kit-part:notes:2500" > [
+.test "modeDefault" < "replace" > "other" normMode ;
+
+.test "queryAttached" < "/search?q=1" > "/search?old=0#top" "q=1" withQuery ;
+
+.test "queryEmpty" < "/search" > "/search" "" withQuery ;
+
+.test "liveFramePart" < "kit-part:notes:2500" >
   "{\"event\":\"kit-part\",\"data\":\"notes\",\"retry\":2500}" parseLiveFrame
   [ Just -> Just>> [ event>> ":" concat ] [ data>> ":" concat ] [ retry>> 0 fromMaybe 2500 equal [ "2500" ] [ "0" ] if ] tri concat concat,
     Nothing -> drop "none" ] call
-] ?
+;
 
-"liveFrameInvalid" < "none" > [
+.test "liveFrameInvalid" < "none" >
   "{\"event\":\"kit-part\"}" parseLiveFrame
   [ Just -> drop "some",
     Nothing -> drop "none" ] call
-] ?
+;

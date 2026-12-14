@@ -1,239 +1,210 @@
 '' What arrived. Request is a plain Ply record; headers are stored lowercase.
 
-(
-  Request, Bindings, emptyBindings, bindingStr, hasBinding,
-  requestOf, hostRequest,
-  methodOf, urlOf, pathOf, queryOf, requestHeaders, requestHeader, requestCookies,
-  parseFormUrlEncoded, clientOf, bindingsOf, readText, readJson, readForm
-) @
-
-"@plylang/prelude" ( equal, notEqual, alt, inc, concat, of, map, filter, fold ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, fromMaybe ) ~
-"@plylang/either" ( Either, Left, Right ) ~
-"@plylang/arrays" ( head ) ~
-"@plylang/strings" (
-  split, trim, toLower, indexOf, startsWith, stripPrefix, take, skip, replaceAll
-) ~
-"@plylang/map" ( Map, Entry, emptyMap, insert, insertWith, lookup, fromEntries, toEntries ) ~
-"@plylang/task" ( Task ) ~
-"Http/Json" ( Json, jsonFromStr ) ~
-"Route/Pattern" ( decodeSegment ) ~
+.use "@plylang/prelude" equal notEqual alt inc concat of map filter fold ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
+.use "@plylang/either" Either Left Right ;
+.use "@plylang/arrays" head ;
+.use "@plylang/strings" split trim toLower indexOf startsWith stripPrefix take skip replaceAll ;
+.use "@plylang/map" Map Entry emptyMap insert insertWith lookup fromEntries toEntries ;
+.use "@plylang/task" Task ;
+.use "Http/Json" Json jsonFromStr ;
+.use "Route/Pattern" decodeSegment ;
 
 '' What the platform bound. On Node the map is empty.
-.Bindings () *
+..foreign Bindings ;
 
 '' Returns an empty platform Bindings map.
-.emptyBindings ( -- Bindings ) **
+..foreign emptyBindings ( -- Bindings ) ;
 
 '' Reads a string binding (such as a secret or env var) from Bindings, returning "" if absent.
-.bindingStr ( Bindings Str -- Str ) **
-"missingBindingStr" < "" > [ emptyBindings "SESSION_SECRET" bindingStr ] ??
+..foreign bindingStr ( Bindings Str -- Str ) ;
+
+.example "missingBindingStr" < "" > emptyBindings "SESSION_SECRET" bindingStr ;
 
 '' Returns true when a non-null binding with the given name exists in Bindings.
-.hasBinding ( Bindings Str -- Bool ) **
-"missingBindingFlag" < false > [ emptyBindings "DB" hasBinding ] ??
+..foreign hasBinding ( Bindings Str -- Bool ) ;
+
+.example "missingBindingFlag" < false > emptyBindings "DB" hasBinding ;
 
 '' Incoming HTTP request with method, URL, lowercase headers, lazy body task, client IP, bindings, and CSRF token.
-.Request (
-  Request
-    .method Str
-    .url Str
-    .headers ( Map Str Str )
-    .body ( Task ( Either Str Str ) )
-    .client ( Maybe Str )
-    .env Bindings
-    .csrfToken ( Maybe Str )
-) ;
+..data Request
+  .method Str
+  .url Str
+  .headers (Map Str Str)
+  .body (Task (Either Str Str))
+  .client (Maybe Str)
+  .env Bindings
+  .csrfToken (Maybe Str)
+;
 
-.normMethod ( Str -- Str ) [
-  dup "" equal [ drop "GET" ] [ ] if
-] ::
+.def normMethod ( Str -- Str ) dup "" equal [ drop "GET" ] [ ] if ;
 
-.lowerEntry ( ( Entry Str Str ) -- ( Entry Str Str ) ) [
-  Entry>> [ toLower ] dip Entry
-] ::
+.def lowerEntry ( ( Entry Str Str ) -- ( Entry Str Str ) ) Entry>> [ toLower ] dip Entry ;
 
-.lowerHeaders ( ( Map Str Str ) -- ( Map Str Str ) ) [
+.def lowerHeaders ( ( Map Str Str ) -- ( Map Str Str ) )
   toEntries [ lowerEntry ] map fromEntries
-] ::
+;
 
 '' Constructs an in-memory Request from method, URL, headers map, and body string.
-.requestOf ( Str Str ( Map Str Str ) Str -- Request ) [
+..def requestOf ( Str Str ( Map Str Str ) Str -- Request )
   [ [ normMethod ] dip2 lowerHeaders ] dip
   Right of Nothing emptyBindings Nothing Request
-] ::
+;
 
 '' Constructs a Request from raw host inputs (used by Node Serve and Cloudflare Worker).
-.hostRequest ( Str Str ( Array ( Entry Str Str ) ) Str ( Maybe Str ) Bindings -- Request ) [
+..def hostRequest ( Str Str ( Array ( Entry Str Str ) ) Str ( Maybe Str ) Bindings -- Request )
   [ [ [ [ normMethod ] dip2 [ lowerEntry ] map fromEntries ] dip Right of ] dip2 ] keep
   drop Nothing Request
-] ::
+;
 
 '' Returns the HTTP method of a Request.
-.methodOf ( Request -- Str ) [ method>> ] ::
+..def methodOf ( Request -- Str ) method>> ;
+
 '' Returns the full URL string of a Request.
-.urlOf ( Request -- Str ) [ url>> ] ::
+..def urlOf ( Request -- Str ) url>> ;
+
 '' Returns the lowercase header map of a Request.
-.requestHeaders ( Request -- ( Map Str Str ) ) [ headers>> ] ::
+..def requestHeaders ( Request -- ( Map Str Str ) ) headers>> ;
+
 '' Looks up a request header by name (case-insensitive).
-.requestHeader ( Request Str -- ( Maybe Str ) ) [ toLower [ headers>> ] dip lookup ] ::
+..def requestHeader ( Request Str -- ( Maybe Str ) ) toLower [ headers>> ] dip lookup ;
+
 '' Returns the client address of a Request, if known.
-.clientOf ( Request -- ( Maybe Str ) ) [ client>> ] ::
+..def clientOf ( Request -- ( Maybe Str ) ) client>> ;
+
 '' Returns the platform Bindings attached to a Request.
-.bindingsOf ( Request -- Bindings ) [ env>> ] ::
+..def bindingsOf ( Request -- Bindings ) env>> ;
 
-.stripHash ( Str -- Str ) [
-  "#" split head "" fromMaybe
-] ::
+.def stripHash ( Str -- Str ) "#" split head "" fromMaybe ;
 
-.beforeQuery ( Str -- Str ) [
-  stripHash "?" split head "" fromMaybe
-] ::
+.def beforeQuery ( Str -- Str ) stripHash "?" split head "" fromMaybe ;
 
-.afterQuery ( Str -- Str ) [
+.def afterQuery ( Str -- Str )
   stripHash dup "?" indexOf
   [ Just -> Just>> inc skip,
     Nothing -> drop2 "" ] call
-] ::
+;
 
-.afterScheme ( Str -- ( Maybe Str ) ) [
+.def afterScheme ( Str -- ( Maybe Str ) )
   [ "http://" stripPrefix ] [ "https://" stripPrefix ] bi alt
-] ::
+;
 
-.authorityPath ( Str -- Str ) [
+.def authorityPath ( Str -- Str )
   dup "/" indexOf
   [ Just -> Just>> skip,
     Nothing -> drop2 "/" ] call
-] ::
+;
 
-.plainPath ( Str -- Str ) [
+.def plainPath ( Str -- Str )
   dup "" equal
   [ drop "/" ]
   [ dup "/" startsWith [ ] [ "/" swap concat ] if ]
   if
-] ::
+;
 
 '' Extracts the normalized pathname component from a Request URL.
-.pathOf ( Request -- Str ) [
+..def pathOf ( Request -- Str )
   url>> beforeQuery
   dup afterScheme
   [ Just -> nip Just>> authorityPath,
     Nothing -> drop plainPath ] call
-] ::
-"fullUrlPath" < "/notes/hi" > [
+;
+
+.example "fullUrlPath" < "/notes/hi" >
   "GET" "https://kit.local:8080/notes/hi?a=1#top" emptyMap "" requestOf pathOf
-] ??
-"bareHostPath" < "/" > [
-  "GET" "https://kit.local?a=1" emptyMap "" requestOf pathOf
-] ??
+;
 
-.halves ( Str Num -- Str Str ) [
-  dup2 [ take ] dip2 inc skip
-] ::
+.example "bareHostPath" < "/" > "GET" "https://kit.local?a=1" emptyMap "" requestOf pathOf ;
 
-.onePair ( Str -- Str Str ) [
+.def halves ( Str Num -- Str Str ) dup2 [ take ] dip2 inc skip ;
+
+.def onePair ( Str -- Str Str )
   dup "=" indexOf
   [ Just -> Just>> halves,
     Nothing -> drop "" ] call
-] ::
+;
 
-.keptPiece ( Str -- Bool ) [ "" notEqual ] ::
+.def keptPiece ( Str -- Bool ) "" notEqual ;
 
-.keepNew ( ( Map Str Str ) Str Str -- ( Map Str Str ) ) [
-  [ drop ] insertWith
-] ::
+.def keepNew ( ( Map Str Str ) Str Str -- ( Map Str Str ) ) [ drop ] insertWith ;
 
-.formPair ( Str -- Str Str ) [
+.def formPair ( Str -- Str Str )
   onePair
   "+" " " replaceAll decodeSegment
   [ decodeSegment ] dip
-] ::
+;
 
-.takeField ( ( Map Str Str ) Str -- ( Map Str Str ) ) [
-  formPair keepNew
-] ::
+.def takeField ( ( Map Str Str ) Str -- ( Map Str Str ) ) formPair keepNew ;
 
 '' The first copy of a name stays. + in a value is a space. The name is only percent-decoded.
-.parseFormUrlEncoded ( Str -- ( Map Str Str ) ) [
+..def parseFormUrlEncoded ( Str -- ( Map Str Str ) )
   dup "" equal
   [ drop emptyMap ]
   [ "&" split [ keptPiece ] filter emptyMap [ takeField ] fold ]
   if
-] ::
-"spaced" < "c d" > [
-  "a=1&a=2&b=c+d" parseFormUrlEncoded "b" lookup "" fromMaybe
-] ??
-"encoded" < "c+d" > [
-  "a%20b=c%2Bd" parseFormUrlEncoded "a b" lookup "" fromMaybe
-] ??
+;
+
+.example "spaced" < "c d" > "a=1&a=2&b=c+d" parseFormUrlEncoded "b" lookup "" fromMaybe ;
+
+.example "encoded" < "c+d" > "a%20b=c%2Bd" parseFormUrlEncoded "a b" lookup "" fromMaybe ;
 
 '' Parses the URL query string of a Request into a key/value map.
-.queryOf ( Request -- ( Map Str Str ) ) [
-  url>> afterQuery parseFormUrlEncoded
-] ::
-"relUrlQuery" < "2" > [
+..def queryOf ( Request -- ( Map Str Str ) ) url>> afterQuery parseFormUrlEncoded ;
+
+.example "relUrlQuery" < "2" >
   "GET" "/search?x=2&x=3" emptyMap "" requestOf queryOf "x" lookup "" fromMaybe
-] ??
+;
 
-.cookiePair ( Str -- Str Str ) [
-  trim onePair decodeSegment
-] ::
+.def cookiePair ( Str -- Str Str ) trim onePair decodeSegment ;
 
-.takeCookie ( ( Map Str Str ) Str -- ( Map Str Str ) ) [
-  cookiePair keepNew
-] ::
+.def takeCookie ( ( Map Str Str ) Str -- ( Map Str Str ) ) cookiePair keepNew ;
 
-.cookiePieces ( Str -- ( Map Str Str ) ) [
+.def cookiePieces ( Str -- ( Map Str Str ) )
   ";" split [ trim keptPiece ] filter emptyMap [ takeCookie ] fold
-] ::
+;
 
-.cookieMap ( ( Maybe Str ) -- ( Map Str Str ) ) [
+.def cookieMap ( ( Maybe Str ) -- ( Map Str Str ) )
   Just ->
     Just>> dup "" equal
     [ drop emptyMap ]
     [ cookiePieces ]
     if,
   Nothing -> drop emptyMap
-] ::
+;
 
 '' Parses the Cookie header of a Request into a key/value map.
-.requestCookies ( Request -- ( Map Str Str ) ) [
-  "cookie" requestHeader cookieMap
-] ::
-"cooked" < "b c" > [
+..def requestCookies ( Request -- ( Map Str Str ) ) "cookie" requestHeader cookieMap ;
+
+.example "cooked" < "b c" >
   "GET" "http://kit.local/"
   emptyMap "cookie" " a=b%20c; a=no" insert
   "" requestOf
   requestCookies "a" lookup "" fromMaybe
-] ??
+;
 
 '' The body as text.
-.readText ( Request -- ( Task ( Either Str Str ) ) ) [
-  body>>
-] ::
+..def readText ( Request -- ( Task ( Either Str Str ) ) ) body>> ;
 
-.jsonEither ( Str -- ( Either Str Json ) ) [
+.def jsonEither ( Str -- ( Either Str Json ) )
   jsonFromStr
   [ Just -> Just>> Right,
     Nothing -> drop "invalid json" Left ] call
-] ::
+;
 
-.decodedJson ( ( Either Str Str ) -- ( Either Str Json ) ) [
+.def decodedJson ( ( Either Str Str ) -- ( Either Str Json ) )
   Right -> Right>> jsonEither,
   Left -> Left>> Left
-] ::
+;
 
 '' Reads and parses the Request body as JSON.
-.readJson ( Request -- ( Task ( Either Str Json ) ) ) [
-  readText [ decodedJson ] map
-] ::
+..def readJson ( Request -- ( Task ( Either Str Json ) ) ) readText [ decodedJson ] map ;
 
-.decodedFields ( ( Either Str Str ) -- ( Either Str ( Map Str Str ) ) ) [
+.def decodedFields ( ( Either Str Str ) -- ( Either Str ( Map Str Str ) ) )
   Right -> Right>> parseFormUrlEncoded Right,
   Left -> Left>> Left
-] ::
+;
 
 '' Reads and parses the Request body as URL-encoded form fields.
-.readForm ( Request -- ( Task ( Either Str ( Map Str Str ) ) ) ) [
+..def readForm ( Request -- ( Task ( Either Str ( Map Str Str ) ) ) )
   readText [ decodedFields ] map
-] ::
+;

@@ -1,42 +1,39 @@
 '' What a page or layout loader returns. LoadOk draws the page; LoadRedirect and LoadError short-circuit before the view.
 
-(
-  LoadResult, LoadOk, LoadRedirect, LoadError,
-  okResult, statusResult, redirectResult, redirectStatusResult, errorResult
-) @
-
-"@plylang/prelude" ( Functor, map, elem ) ~
+.use "@plylang/prelude" Functor map elem ;
 
 '' Outcome of a page or layout loader: loaded value with status, redirect, or HTTP error.
-.LoadResult ( a.
-  LoadOk .value a .status Num
+..data LoadResult a
+  | LoadOk .value a .status Num
   | LoadRedirect .status Num .location Str
   | LoadError .status Num .message Str
-) ;
+;
 
 '' Wraps a loaded value with an explicit HTTP status code as LoadOk.
-.statusResult ( a Num -- ( LoadResult a ) ) [ LoadOk ] ::
+..def statusResult ( a Num -- ( LoadResult a ) ) LoadOk ;
+
 '' Wraps a loaded value as a 200 OK LoadOk result.
-.okResult ( a -- ( LoadResult a ) ) [ 200 statusResult ] ::
+..def okResult ( a -- ( LoadResult a ) ) 200 statusResult ;
 
 '' Creates a LoadRedirect result with a location and status code (defaults to 303 if not a valid redirect code).
-.redirectStatusResult ( Str Num -- ( LoadResult a ) ) [
+..def redirectStatusResult ( Str Num -- ( LoadResult a ) )
   dup < 301 302 303 307 308 > swap elem
   [ ] [ drop 303 ] if
   swap LoadRedirect
-] ::
+;
 
 '' Creates a 303 See Other LoadRedirect result for the given location.
-.redirectResult ( Str -- ( LoadResult a ) ) [ 303 redirectStatusResult ] ::
-'' Creates a LoadError result with an HTTP status code and error message.
-.errorResult ( Num Str -- ( LoadResult a ) ) [ LoadError ] ::
+..def redirectResult ( Str -- ( LoadResult a ) ) 303 redirectStatusResult ;
 
-.mapLoadResult ( ( LoadResult a ) ( a -- b ) -- ( LoadResult b ) ) [
+'' Creates a LoadError result with an HTTP status code and error message.
+..def errorResult ( Num Str -- ( LoadResult a ) ) LoadError ;
+
+.def mapLoadResult ( ( LoadResult a ) ( a -- b ) -- ( LoadResult b ) )
   LoadOk _ -> [ LoadOk>> ] dip swap [ call ] dip LoadOk,
   LoadRedirect _ -> drop LoadRedirect>> LoadRedirect,
   LoadError _ -> drop LoadError>> LoadError
-] ::
+;
 
-( Functor LoadResult ) [
+.impl Functor LoadResult
   .map mapLoadResult
-] #
+;

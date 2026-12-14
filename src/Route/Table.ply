@@ -1,90 +1,89 @@
 '' The route that claimed a path, and the captures it made. A literal sorts before a capture.
 
-( RouteMatch, sortedRoutes, lookupRoute ) @
-
-"@plylang/prelude" ( LT, equal, inc, fold, size, append ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing, isJust ) ~
-"@plylang/arrays" ( index, insertAt ) ~
-"@plylang/map" ( Map ) ~
-"@plylang/dom" ( Html ) ~
-"@plylang/dom/Html" ( p ) ~
-"Route" ( Route, routePattern, page, routeId ) ~
-"Http/Context" ( Context ) ~
-"Route/Pattern" ( matchPattern, comparePatterns ) ~
+.use "@plylang/prelude" LT equal inc fold size append ;
+.use "@plylang/maybe" Maybe Just Nothing isJust ;
+.use "@plylang/arrays" index insertAt ;
+.use "@plylang/map" Map ;
+.use "@plylang/dom" Html ;
+.use "@plylang/dom/Html" p ;
+.use "Route" Route routePattern page routeId ;
+.use "Http/Context" Context ;
+.use "Route/Pattern" matchPattern comparePatterns ;
 
 '' Matched route paired with its captured path parameter map.
-.RouteMatch ( s. RouteMatch .route ( Route s ) .params ( Map Str Str ) ) ;
+..data RouteMatch s .route (Route s) .params (Map Str Str) ;
 
 '' The new route is more specific, so it belongs first.
-.earlier ( ( Route s ) ( Route s ) -- Bool ) [
+.def earlier ( ( Route s ) ( Route s ) -- Bool )
   [ routePattern ] bia comparePatterns LT equal
-] ::
+;
 
-.insertSlot ( ( Array ( Route s ) ) ( Route s ) ( Maybe ( Route s ) ) Num -- ( Array ( Route s ) ) ) [
+.def insertSlot ( ( Array ( Route s ) ) ( Route s ) ( Maybe ( Route s ) ) Num -- ( Array ( Route s ) ) )
   _ _ Just _ ->
     [ Just>> over swap earlier ] dip swap
     [ swap insertAt ]
     [ inc slotOf ]
     if,
   _ _ Nothing _ -> drop2 append
-] ::
+;
 
-.nextSlot ( ( Array ( Route s ) ) ( Route s ) Num -- ( Array ( Route s ) ) ) [
+.def nextSlot ( ( Array ( Route s ) ) ( Route s ) Num -- ( Array ( Route s ) ) )
   dup [ pick swap index ] dip insertSlot
-] ::
+;
 
-.slotOf ( ( Array ( Route s ) ) ( Route s ) Num -- ( Array ( Route s ) ) ) [
+.def slotOf ( ( Array ( Route s ) ) ( Route s ) Num -- ( Array ( Route s ) ) )
   dup [ pick size ] dip equal
   [ drop append ]
   [ nextSlot ]
   if
-] ::
+;
 
-.insertOne ( ( Array ( Route s ) ) ( Route s ) -- ( Array ( Route s ) ) ) [ 0 slotOf ] ::
+.def insertOne ( ( Array ( Route s ) ) ( Route s ) -- ( Array ( Route s ) ) ) 0 slotOf ;
 
 '' Most specific first. Two equal patterns keep the order they arrived in.
-.sortedRoutes ( ( Array ( Route s ) ) -- ( Array ( Route s ) ) ) [
+..def sortedRoutes ( ( Array ( Route s ) ) -- ( Array ( Route s ) ) )
   <> [ insertOne ] fold
-] ::
+;
 
-.matchOf ( ( Route s ) ( Maybe ( Map Str Str ) ) -- ( Maybe ( RouteMatch s ) ) ) [
+.def matchOf ( ( Route s ) ( Maybe ( Map Str Str ) ) -- ( Maybe ( RouteMatch s ) ) )
   _ Just -> Just>> RouteMatch Just,
   _ Nothing -> drop2 Nothing
-] ::
+;
 
-.matchRoute ( ( Route s ) Str ( Maybe ( RouteMatch s ) ) -- ( Maybe ( RouteMatch s ) ) ) [
+.def matchRoute ( ( Route s ) Str ( Maybe ( RouteMatch s ) ) -- ( Maybe ( RouteMatch s ) ) )
   drop over routePattern swap matchPattern matchOf
-] ::
+;
 
-.seek ( ( Maybe ( RouteMatch s ) ) ( Route s ) Str -- ( Maybe ( RouteMatch s ) ) ) [
+.def seek ( ( Maybe ( RouteMatch s ) ) ( Route s ) Str -- ( Maybe ( RouteMatch s ) ) )
   rot dup isJust
   [ nip nip ]
   [ matchRoute ]
   if
-] ::
+;
 
 '' The first route in an already sorted table that claims the path.
-.lookupRoute ( ( Array ( Route s ) ) Str -- ( Maybe ( RouteMatch s ) ) ) [
+..def lookupRoute ( ( Array ( Route s ) ) Str -- ( Maybe ( RouteMatch s ) ) )
   [ seek ] cons Nothing swap fold
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
+.def blank ( ( Context Unit ) -- ( Html Unit ) ) drop p ;
 
-.blank ( ( Context Unit ) -- ( Html Unit ) ) [ drop p ] ::
-
-.blog ( -- ( Array ( Route Unit ) ) ) [
+.def blog ( -- ( Array ( Route Unit ) ) )
   < "/blog/:slug" [ blank ] page
     "/blog/new" [ blank ] page >
   sortedRoutes
-] ::
+;
 
-.idOf ( ( Maybe ( RouteMatch Unit ) ) -- Str ) [
+.def idOf ( ( Maybe ( RouteMatch Unit ) ) -- Str )
   Just -> Just>> route>> routeId,
   Nothing -> drop ""
-] ::
+;
 
 '' /blog/new wins over /blog/:slug.
-"literal" < "/blog/new" > [ blog "/blog/new" lookupRoute idOf ] ?
-"captured" < "/blog/:slug" > [ blog "/blog/hello" lookupRoute idOf ] ?
-"missed" < "" > [ blog "/nope" lookupRoute idOf ] ?
+.test "literal" < "/blog/new" > blog "/blog/new" lookupRoute idOf ;
+
+.test "captured" < "/blog/:slug" > blog "/blog/hello" lookupRoute idOf ;
+
+.test "missed" < "" > blog "/nope" lookupRoute idOf ;

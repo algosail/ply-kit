@@ -1,47 +1,45 @@
 '' Static pages, written as the HTML documents prerender already rendered.
 '' Skipped addresses stay live.
 
-( savePages ) @
+.use "@plylang/prelude" concat equal map fold ;
+.use "@plylang/maybe" fromMaybe ;
+.use "@plylang/strings" stripPrefix stripSuffix ;
+.use "@plylang/map" Entry toEntries ;
+.use "@plylang/effect" Effect perform ;
+.use "@plylang/task" Task ;
+.use "Route/App" App ;
+.use "Static/Manifest" PrerenderResult prerender ;
+.use "Static/Store" writeUtf8 ;
 
-"@plylang/prelude" ( concat, equal, map, fold ) ~
-"@plylang/maybe" ( fromMaybe ) ~
-"@plylang/strings" ( stripPrefix, stripSuffix ) ~
-"@plylang/map" ( Entry, toEntries ) ~
-"@plylang/effect" ( Effect, perform ) ~
-"@plylang/task" ( Task ) ~
-"Route/App" ( App ) ~
-"Static/Manifest" ( PrerenderResult, prerender ) ~
-"Static/Store" ( writeUtf8 ) ~
-
-.pagePath ( Str Str -- Str ) [
+.def pagePath ( Str Str -- Str )
   swap dup "/" stripSuffix swap fromMaybe "/" concat swap concat
-] ::
+;
 
 '' The root is index.html. Any other address is a directory of that name.
-.pageFile ( Str -- Str ) [
+.def pageFile ( Str -- Str )
   dup "/" equal
   [ drop "index.html" ]
   [ "/" stripPrefix "" fromMaybe "/index.html" concat ]
   if
-] ::
+;
 
 '' Writes one (path, html) entry into the target directory.
-.storeEntry ( ( Entry Str Str ) Str -- ( Effect Unit ) ) [
+.def storeEntry ( ( Entry Str Str ) Str -- ( Effect Unit ) )
   swap Entry>> [ pageFile pagePath ] dip
   [ writeUtf8 ] cons cons Effect
-] ::
+;
 
-.writes ( ( Array ( Effect Unit ) ) -- ( Effect Unit ) ) [
+.def writes ( ( Array ( Effect Unit ) ) -- ( Effect Unit ) )
   [ unit [ nip perform ] fold ] cons Effect
-] ::
+;
 
-.filesOf ( PrerenderResult Str -- ( Effect Unit ) ) [
+.def filesOf ( PrerenderResult Str -- ( Effect Unit ) )
   [ pages>> toEntries ] dip
   [ storeEntry ] cons map writes
-] ::
+;
 
 '' Renders every static page once via prerender and writes all 200 HTML documents under dir.
-.savePages ( ( App s ) Str -- ( Task ( Effect Unit ) ) ) [
+..def savePages ( ( App s ) Str -- ( Task ( Effect Unit ) ) )
   [ prerender ] dip
   [ filesOf ] cons map
-] ::
+;

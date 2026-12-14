@@ -1,83 +1,73 @@
 '' The /live WebSocket channel. An event is JSON; data is required and event, id, and retry are optional.
 '' When retry is absent the client waits one second. The host writes the event; the response body does not.
 
-( liveRoute, broadcast, invalidateFragment ) @
-"Live/Event" @
+..use "Live/Event" * ;
+.use "@plylang/prelude" equal of ;
+.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/strings" toLower ;
+.use "@plylang/map" lookup ;
+.use "@plylang/effect" Effect ;
+.use "@plylang/task" Task ;
+.use "Live/Channel" LiveBroker broadcastRaw ;
+.use "Http/Context" Context ;
+.use "Http/Response" Response text noContent withStatus withHeader ;
+.use "Route" Route endpoint methodHandler ActionResult Respond ;
 
-"@plylang/prelude" ( equal, of ) ~
-"@plylang/maybe" ( Maybe, Just, Nothing ) ~
-"@plylang/strings" ( toLower ) ~
-"@plylang/map" ( lookup ) ~
-"@plylang/effect" ( Effect ) ~
-"@plylang/task" ( Task ) ~
-"Live/Event" ~
-"Live/Channel" ( LiveBroker, broadcastRaw ) ~
-"Http/Context" ( Context ) ~
-"Http/Response" ( Response, text, noContent, withStatus, withHeader ) ~
-"Route" ( Route, endpoint, methodHandler, ActionResult, Respond ) ~
-
-.wantedText ( ( Maybe Str ) -- Bool ) [
+.def wantedText ( ( Maybe Str ) -- Bool )
   Just -> Just>> toLower "websocket" equal,
   Nothing -> drop false
-] ::
+;
 
-.socketWanted ( ( Context s ) -- Bool ) [
-  headers>> "upgrade" lookup wantedText
-] ::
+.def socketWanted ( ( Context s ) -- Bool ) headers>> "upgrade" lookup wantedText ;
 
-.upgradeRequired ( -- Response ) [
+.def upgradeRequired ( -- Response )
   "upgrade required" text 426 withStatus "upgrade" "websocket" withHeader
-] ::
+;
 
 '' The host reads this and keeps the socket. It is not written to the client.
-.socketClaim ( -- Response ) [
+.def socketClaim ( -- Response )
   noContent "kit-socket" "1" withHeader "upgrade" "websocket" withHeader
-] ::
+;
 
-.liveAnswer ( ( Context s ) -- ( Task ActionResult ) ) [
+.def liveAnswer ( ( Context s ) -- ( Task ActionResult ) )
   socketWanted
   [ socketClaim ]
   [ upgradeRequired ]
   if
   Respond of
-] ::
+;
 
 '' GET /live. Without Upgrade: websocket the status is 426.
-.liveRoute ( -- ( Route s ) ) [
-  livePath "GET" [ liveAnswer ] methodHandler endpoint
-] ::
+..def liveRoute ( -- ( Route s ) ) livePath "GET" [ liveAnswer ] methodHandler endpoint ;
 
-.sent ( LiveBroker Str -- ( Effect Unit ) ) [
-  [ broadcastRaw ] cons cons Effect
-] ::
+.def sent ( LiveBroker Str -- ( Effect Unit ) ) [ broadcastRaw ] cons cons Effect ;
 
 '' Broadcasts an event on this request's live broker (process-wide on Node, KitLive on Workers).
 '' With no open socket the event is dropped.
-.broadcast ( ( Context s ) LiveEvent -- ( Effect Unit ) ) [
+..def broadcast ( ( Context s ) LiveEvent -- ( Effect Unit ) )
   swap live>> swap eventToJson sent
-] ::
+;
 
 '' Broadcasts a kit-part invalidation event naming the fragment to refresh.
-.invalidateFragment ( ( Context s ) Str -- ( Effect Unit ) ) [
+..def invalidateFragment ( ( Context s ) Str -- ( Effect Unit ) )
   liveEvent "kit-part" withEventType broadcast
-] ::
+;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
-
 '' http becomes ws and the path is /live.
-"pageSocket" < "ws://127.0.0.1:9/live" > [ "http://127.0.0.1:9/notes/hello?x=1" liveUrl ] ?
+.test "pageSocket" < "ws://127.0.0.1:9/live" > "http://127.0.0.1:9/notes/hello?x=1" liveUrl ;
 
 '' https becomes wss.
-"secureSocket" < "wss://kit.example/live" > [ "https://kit.example/a" liveUrl ] ?
+.test "secureSocket" < "wss://kit.example/live" > "https://kit.example/a" liveUrl ;
 
 '' A page without http or https is the default address.
-"bareSocket" < "/live" > [ "notes" liveUrl ] ?
+.test "bareSocket" < "/live" > "notes" liveUrl ;
 
 '' An event keeps data and leaves out the optional fields.
-"onlyData" < "{\"data\":\"hi\"}" > [ "hi" liveEvent eventToJson ] ?
+.test "onlyData" < "{\"data\":\"hi\"}" > "hi" liveEvent eventToJson ;
 
 '' event, id, and retry stay when they are set.
-"fullEvent" < "{\"data\":\"hi\",\"event\":\"price\",\"id\":\"7\",\"retry\":1000}" > [
+.test "fullEvent" < "{\"data\":\"hi\",\"event\":\"price\",\"id\":\"7\",\"retry\":1000}" >
   "hi" liveEvent "price" withEventType "7" withEventId 1000 withRetry eventToJson
-] ?
+;
