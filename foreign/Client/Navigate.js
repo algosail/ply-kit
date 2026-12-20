@@ -25,6 +25,11 @@ export function locationPathSearch() {
   return globalThis.location ? location.pathname + location.search : ""
 }
 
+export function locationHash() {
+  const h = globalThis.location ? location.hash : ""
+  return typeof h === "string" && h.startsWith("#") && h.length > 1 ? Just(h) : Nothing
+}
+
 export function goLocation(url) {
   if (globalThis.location) location.href = url
 }
@@ -36,7 +41,12 @@ export function reloadLocation() {
 export function resolveUrl(href, base) {
   try {
     const u = new URL(href, base)
-    return Just({ $$tag: "UrlParts", href: u.href, origin: u.origin, pathSearch: u.pathname + u.search })
+    return Just({
+      $$tag: "UrlParts",
+      href: u.href,
+      origin: u.origin,
+      pathSearch: u.pathname + u.search,
+    })
   } catch {
     return Nothing
   }
@@ -48,6 +58,20 @@ export function scrollY() {
 
 export function scrollToY(y) {
   if (globalThis.window) window.scrollTo(0, y)
+}
+
+export function scrollToHash(hash) {
+  if (globalThis.document == null || typeof hash !== "string" || !hash.startsWith("#") || hash.length <= 1) {
+    return false
+  }
+  let id = hash.slice(1)
+  try {
+    id = decodeURIComponent(id)
+  } catch {}
+  const target = document.getElementById(id) || document.getElementsByName(id)[0]
+  if (target == null || typeof target.scrollIntoView !== "function") return false
+  target.scrollIntoView()
+  return true
 }
 
 export function setScrollManual() {

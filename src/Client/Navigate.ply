@@ -3,7 +3,7 @@
 
 .use "@plylang/prelude" equal notEqual lt gte inc concat not and filter chain fold ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
-.use "@plylang/strings" contains split ;
+.use "@plylang/strings" contains split indexOf skip ;
 .use "@plylang/arrays" head ;
 .use "@plylang/map" Map emptyMap insert lookup ;
 .use "@plylang/effect" Effect perform ;
@@ -70,6 +70,8 @@
 
 .foreign locationPathSearch ( -- Str ) ;
 
+.foreign locationHash ( -- ( Maybe Str ) ) ;
+
 .foreign goLocation ( Str -- ) ;
 
 .foreign reloadLocation ( -- ) ;
@@ -79,6 +81,8 @@
 .foreign scrollY ( -- Num ) ;
 
 .foreign scrollToY ( Num -- ) ;
+
+.foreign scrollToHash ( Str -- Bool ) ;
 
 .foreign setScrollManual ( -- ) ;
 
@@ -118,6 +122,7 @@
 .val pageRun ( (Ref Num) ) 0 new ;
 .val pageEntries ( (Ref Num) ) 0 new ;
 .val pageScroll ( (Ref (Map Num Num)) ) emptyMap new ;
+.val currentPath ( (Ref Str) ) "" new ;
 
 ' --------------------------------------------------------------------------------------------------
 ' Pure helpers
@@ -132,6 +137,21 @@
   [ drop ]
   [ [ "#" split head "" fromMaybe "?" split head "" fromMaybe ] dip
     "?" swap concat concat ]
+  if
+;
+
+.def hashOf ( Str -- ( Maybe Str ) )
+  dup "#" indexOf
+  [ Just -> Just>> skip dup "#" equal [ drop Nothing ] [ Just ] if,
+    Nothing -> drop2 Nothing ] call
+;
+
+.def preserveHash ( Str Str -- Str )
+  over "#" contains
+  [ drop ]
+  [ hashOf
+    [ Just -> Just>> concat,
+      Nothing -> drop ] call ]
   if
 ;
 
@@ -168,11 +188,18 @@
     _ -> drop ] call
 ;
 
-.def placeScroll ( Bool -- )
-  [ 0 scrollToY ]
-  [ historyMark
-    [ PageMark -> PageMark>> pageScroll read swap lookup 0 fromMaybe scrollToY,
-      _ -> drop 0 scrollToY ] call ]
+.def restoreMarkScroll ( -- )
+  historyMark
+  [ PageMark -> PageMark>> pageScroll read swap lookup 0 fromMaybe scrollToY,
+    _ -> drop 0 scrollToY ] call
+;
+
+.def placeScroll ( Bool Str -- )
+  swap
+  [ hashOf
+    [ Just -> Just>> scrollToHash [ ] [ 0 scrollToY ] if,
+      Nothing -> drop 0 scrollToY ] call ]
+  [ drop restoreMarkScroll ]
   if
 ;
 
@@ -222,7 +249,8 @@
 ' Full page navigation
 .def pushNext ( Bool Str -- Unit )
   swap
-  [ rememberScroll pageEntries [ inc ] modify PageMark swap pushHistory ]
+  [ rememberScroll pageEntries [ inc ] modify PageMark swap pushHistory
+    currentPath locationPathSearch write ]
   [ drop ]
   if
   unit
@@ -230,14 +258,17 @@
 
 .def onPageDone ( PageReq -- Unit )
   dup run>> pageRun read equal
-  [ push>> placeScroll ]
+  [ currentPath locationPathSearch write
+    [ push>> ] [ url>> ] bi placeScroll ]
   [ drop ]
   if
   unit
 ;
 
 .def applyPage ( HtmlResp PageReq -- )
-  over landed>> unrot
+  over landed>> over url>> preserveHash
+  [ >>url ] keep
+  unrot
   [ html>> ] dip
   pick over push>> swap [ pushNext ] cons cons Effect
   swap [ onPageDone ] cons Effect
@@ -286,8 +317,11 @@
     [ [ perform drop ] dip
       [ [ into>> ] [ mode>> normMode ] bi ] dip
       href>> "GET" noBody SwapReq runSwap ]
-    [ pick skip>> not over samePlace not and
-      [ [ nip perform drop ] dip href>> true "GET" noBody openPage ]
+    [ pick skip>> not
+      [ dup samePlace
+        [ drop2 drop rememberScroll ]
+        [ [ nip perform drop ] dip href>> true "GET" noBody openPage ]
+        if ]
       [ drop2 drop ]
       if ]
     if ]
@@ -340,13 +374,20 @@
 ;
 
 .def handlePop ( HistoryMark -- ( Effect Unit ) )
-  [ [ PartMark ->
-        PartMark>> dup isValidFragmentName over hasRegion and
-        [ "replace" locationHref "GET" noBody SwapReq runSwap ]
-        [ drop reloadLocation ]
-        if,
-      PageMark -> drop locationHref false "GET" noBody openPage,
-      NoMark -> drop reloadLocation ] call
+  [ locationPathSearch currentPath read equal
+    [ drop
+      locationHash
+      [ Just -> Just>> scrollToHash drop,
+        Nothing -> drop restoreMarkScroll ] call ]
+    [ currentPath locationPathSearch write
+      [ PartMark ->
+          PartMark>> dup isValidFragmentName over hasRegion and
+          [ "replace" locationHref "GET" noBody SwapReq runSwap ]
+          [ drop reloadLocation ]
+          if,
+        PageMark -> drop locationHref false "GET" noBody openPage,
+        NoMark -> drop reloadLocation ] call ]
+    if
     unit ] cons Effect
 ;
 
@@ -354,6 +395,7 @@
 ..def startNavigation ( -- ( Effect Unit ) )
   [ hasDocument navOn read not and
     [ navOn true write
+      currentPath locationPathSearch write
       setScrollManual
       stampInitial
       [ handleSubmit ] listenSubmits
@@ -442,6 +484,12 @@
 .test "queryAttached" < "/search?q=1" > "/search?old=0#top" "q=1" withQuery ;
 
 .test "queryEmpty" < "/search" > "/search" "" withQuery ;
+
+.test "hashPreservedWhenMissing" < "/guide#srs" > "/guide" "/guide#srs" preserveHash ;
+
+.test "hashKeptWhenLandedHasOne" < "/guide#a" > "/guide#a" "/guide#b" preserveHash ;
+
+.test "hashAbsentUnchanged" < "/guide" > "/guide" "/guide" preserveHash ;
 
 .test "liveFramePart" < "kit-part:notes:2500" >
   "{\"event\":\"kit-part\",\"data\":\"notes\",\"retry\":2500}" parseLiveFrame
