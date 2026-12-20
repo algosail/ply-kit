@@ -1,11 +1,11 @@
 import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { page, onMethod, Respond } from "../dist/Route.js"
+import { page, onPost, Respond } from "../dist/Route.js"
 import { application, withMiddleware } from "../dist/Route/App.js"
 import { text } from "../dist/Http/Response.js"
-import { cookie, signedCookie, verifySignedCookie } from "../dist/Http/Cookie.js"
-import { requestOf, bindingStr, hasBinding } from "../dist/Http/Request.js"
+import { Secret, cookie, signedCookie, verifySignedCookie } from "../dist/Http/Cookie.js"
+import { requestOf, binding, hasBinding } from "../dist/Http/Request.js"
 import { dummyHash, hashPassword, verifyPassword } from "../dist/Auth/Password.js"
 import { wait } from "../foreign/Host/Node.js"
 import { csp, defaultCsp, allowStyle, reportOnly, setDirective } from "../dist/Middleware/Csp.js"
@@ -22,9 +22,8 @@ import { strMap, line, withRunning, tokenFrom, taskOf } from "./helpers.mjs"
 const OWN = "base-uri 'self'; default-src 'self'; frame-ancestors 'none'; object-src 'none'"
 
 async function withGuard(mw, run) {
-  const home = onMethod(
+  const home = onPost(
     page("/", () => line("ok")),
-    "POST",
     () => taskOf(Respond(text("wrote"))),
   )
   const guarded = withMiddleware(application([home]), [mw])
@@ -33,7 +32,7 @@ async function withGuard(mw, run) {
 
 describe("cookies, CSRF, and CSP", () => {
   it("signs and verifies signed cookies and rejects tampered values", () => {
-    const secret = "secret"
+    const secret = Secret("secret")
     const sealedValue = signedCookie(cookie("sid", "abc"), secret).value
     assert.ok(sealedValue.startsWith("abc."))
 
@@ -233,8 +232,8 @@ describe("cookies, CSRF, and CSP", () => {
     assert.equal(dummy.value, false)
 
     const env = { SESSION_SECRET: "top-secret", DB: {} }
-    assert.equal(bindingStr(env, "SESSION_SECRET"), "top-secret")
-    assert.equal(bindingStr(env, "MISSING"), "")
+    assert.deepEqual(binding(env, "SESSION_SECRET"), { $$tag: "Just", value: "top-secret" })
+    assert.deepEqual(binding(env, "MISSING"), { $$tag: "Nothing" })
     assert.equal(hasBinding(env, "DB"), true)
     assert.equal(hasBinding(env, "MISSING"), false)
   })

@@ -8,10 +8,10 @@
 .use "@plylang/map" Map emptyMap insert lookup ;
 .use "@plylang/task" Task ;
 .use "Route/Pattern" href hasCaptures ;
-.use "Http/Request" Request requestOf methodOf pathOf ;
+.use "Http/Request" Request HttpMethod HttpGet requestOf methodOf pathOf ;
 .use "Http/Response" Response html statusOf bodyOf vary ;
 .use "Html/Fragment" requestedFragment ;
-.use "Route" Route Page Endpoint PageRoute routeId ;
+.use "Route" Route Page Endpoint PageRoute RenderMode Dynamic StaticPage StaticPaths routeId ;
 .use "Route/App" App EarlyHandler ;
 .use "Route/Dispatch" dispatch ;
 
@@ -31,38 +31,44 @@
   [ swap href ] cons mapMaybe
 ;
 
-.def addressed ( Str ( Maybe ( -- ( Task ( Array ( Map Str Str ) ) ) ) ) -- ( Task ( Array Str ) ) )
-  _ Just ->
-    over hasCaptures
-    [ Just>> call swap [ addressesFrom ] cons map ]
-    [ drop oneAddress ]
-    if,
-  _ Nothing ->
+.def addressed ( Str RenderMode -- ( Task ( Array Str ) ) )
+  _ Dynamic -> drop2 <> of,
+  _ StaticPage ->
     drop dup hasCaptures
     [ drop <> of ]
     [ oneAddress ]
+    if,
+  _ StaticPaths ->
+    over hasCaptures
+    [ StaticPaths>> call swap [ addressesFrom ] cons map ]
+    [ drop oneAddress ]
     if
 ;
 
 .def routeAddresses ( ( Route s ) -- ( Task ( Array Str ) ) )
-  Page -> Page>> [ id>> ] [ paths>> ] bi addressed,
+  Page -> Page>> [ id>> ] [ renderMode>> ] bi addressed,
   Endpoint -> drop <> of
 ;
 
+.def modeListed ( Str RenderMode -- Bool )
+  _ Dynamic -> drop2 false,
+  _ StaticPage -> drop hasCaptures [ false ] [ true ] if,
+  _ StaticPaths -> drop2 true
+;
+
 .def listed ( ( Route s ) -- Bool )
-  Page ->
-    Page>> dup isStatic>>
-    [ dup id>> hasCaptures
-      [ paths>> isJust ]
-      [ drop true ]
-      if ]
-    [ drop false ]
-    if,
+  Page -> Page>> [ id>> ] [ renderMode>> ] bi modeListed,
   Endpoint -> drop false
 ;
 
+.def isStaticMode ( RenderMode -- Bool )
+  Dynamic -> drop false,
+  StaticPage -> drop true,
+  StaticPaths -> drop true
+;
+
 .def stillPage ( ( Route s ) -- Bool )
-  Page -> Page>> isStatic>>,
+  Page -> Page>> renderMode>> isStaticMode,
   Endpoint -> drop false
 ;
 
@@ -91,7 +97,9 @@
 
 .def absorb ( PrerenderResult Visit -- PrerenderResult )
   Visit>> dup statusOf 200 equal
-  [ bodyOf keptAt ]
+  [ bodyOf
+    [ Just -> Just>> keptAt,
+      Nothing -> drop skippedAt ] call ]
   [ drop skippedAt ]
   if
 ;
@@ -127,7 +135,7 @@
 .def cachedReply ( ( Maybe Str ) -- ( Maybe Response ) ) [ html "kit-part" vary ] map ;
 
 .def isPlainGet ( Request -- Bool )
-  dup methodOf "GET" equal
+  dup methodOf HttpGet equal
   [ requestedFragment isNothing ]
   [ drop false ]
   if
@@ -147,25 +155,24 @@
   over earlyHandlers>> swap prepend >>earlyHandlers
 ;
 
-'' What a build hands the worker. files is the asset prefix.
+'' What a build hands the worker. files is the optional asset prefix.
 '' pages is the prerendered static HTML map. Nothing means pages load live (as in wrangler dev).
-..data StaticManifest .files Str .pages (Maybe (Map Str Str)) ;
+..data StaticManifest .files (Maybe Str) .pages (Maybe (Map Str Str)) ;
 
 '' No files and no prerendered pages.
-..def emptyManifest ( -- StaticManifest ) "" Nothing StaticManifest ;
+..def emptyManifest ( -- StaticManifest ) Nothing Nothing StaticManifest ;
 
-'' Empty stays empty. Any other prefix ends in one slash.
-.def withSlash ( Str -- Str )
+.def withSlash ( Str -- ( Maybe Str ) )
   dup "" equal
-  [ ]
-  [ dup "/" endsWith [ ] [ "/" concat ] if ]
+  [ drop Nothing ]
+  [ dup "/" endsWith [ ] [ "/" concat ] if Just ]
   if
 ;
 
-'' The asset prefix the worker serves. The worker does not open the directory.
+'' The asset prefix the worker serves. Empty string clears the prefix to Nothing.
 ..def withAssetPrefix ( StaticManifest Str -- StaticManifest ) withSlash >>files ;
 
-.example "slashed" < "/static/" > emptyManifest "/static" withAssetPrefix files>> ;
+.example "slashed" < "/static/" Just > emptyManifest "/static" withAssetPrefix files>> ;
 
 '' The prerendered HTML map. Known addresses answer directly from the manifest.
 ..def withPrerenderedPages ( StaticManifest ( Map Str Str ) -- StaticManifest )
@@ -179,13 +186,10 @@
   Nothing -> drop "none"
 ;
 
-'' An empty manifest serves no files and carries no pages, so pages stay live.
-.test "noFiles" < "" > emptyManifest "" withAssetPrefix files>> ;
+.test "noFiles" < Nothing > emptyManifest "" withAssetPrefix files>> ;
 
 .test "liveData" < "none" > emptyManifest pages>> label ;
 
-'' A prefix that already ends in a slash stays.
-.test "alreadySlashed" < "/static/" > emptyManifest "/static/" withAssetPrefix files>> ;
+.test "alreadySlashed" < "/static/" Just > emptyManifest "/static/" withAssetPrefix files>> ;
 
-'' withPrerenderedPages stores the map. wrangler dev does not call this.
 .test "carriedData" < "some" > emptyManifest emptyMap withPrerenderedPages pages>> label ;

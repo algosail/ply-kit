@@ -7,16 +7,22 @@ import { p, text as textNode } from "@plylang/dom/Html"
 import {
   page,
   pageWith,
-  endpoint,
-  methodHandler,
+  pageWithPost,
+  getEndpoint,
+  postEndpoint,
   layout,
-  onMethod,
+  onPost,
   withHead,
+  guardRoutes,
   Respond,
   Render,
   renderPage,
-  PageView,
 } from "../dist/Route.js"
+import { dispatch } from "../dist/Route/Dispatch.js"
+import { Left, Right } from "@plylang/either"
+import { requestOf } from "../dist/Http/Request.js"
+import { wait } from "../foreign/Host/Node.js"
+import { strMap } from "./helpers.mjs"
 import { application, applicationWith, withMiddleware, withError, withEarlyHandlers } from "../dist/Route/App.js"
 import { text, json, withCookie } from "../dist/Http/Response.js"
 import { cookie } from "../dist/Http/Cookie.js"
@@ -34,39 +40,35 @@ function quotedTag(body) {
 
 describe("routing, pages, layouts, and parts", () => {
   it("handles pages, params, layouts, endpoints, JSON echo, Drawn outcomes, 405, and trailingSlash", async () => {
-    const home = onMethod(
+    const home = onPost(
       page("/", () => line("home")),
-      "POST",
       () => taskOf(Respond(withCookie(text("set"), cookie("sid", "abc")))),
     )
     const post = page("/blog/:slug", (ctx) => line(mapGet(ctx.params, "slug")))
-    const ping = endpoint("/api/ping", methodHandler("GET", () => taskOf(Respond(text("pong")))))
-    const echo = endpoint(
-      "/api/echo",
-      methodHandler("POST", (ctx) =>
-        taskChain(readJson(ctx.request), (either) =>
-          taskOf(Respond(either.$$tag === "Right" ? json(either.value) : text(either.value))),
-        ),
+    const ping = getEndpoint("/api/ping", () => taskOf(text("pong")))
+    const echo = postEndpoint("/api/echo", (ctx) =>
+      taskChain(readJson(ctx.request), (either) =>
+        taskOf(either.$$tag === "Right" ? json(either.value) : text(either.value)),
       ),
     )
-    const draw = onMethod(
+    const draw = onPost(
       page("/draw", () => line("empty")),
-      "POST",
       () => taskOf(renderPage(line("next"), emptyPatch())),
     )
-    const awayPage = onMethod(
+    const awayPage = onPost(
       page("/away", () => line("secret")),
-      "POST",
       () => taskOf(Render(redirectResult("/gone"))),
     )
-    const refusePage = onMethod(
+    const refusePage = onPost(
       page("/refuse", () => line("secret")),
-      "POST",
       () => taskOf(Render(errorResult(422, "nope"))),
     )
-    const dataEndpoint = endpoint(
-      "/api/data",
-      methodHandler("POST", () => taskOf(Render(okResult(PageView(line("nope"), emptyPatch()))))),
+    const formPage = pageWithPost(
+      "/form",
+      () => taskOf(okResult("initial")),
+      () => taskOf(Right(okResult("rerendered"))),
+      (_ctx, msg) => line(msg),
+      (_ctx, msg) => headTitle(msg),
     )
 
     const routes = layout(wrapMain)([
@@ -75,9 +77,9 @@ describe("routing, pages, layouts, and parts", () => {
       draw,
       awayPage,
       refusePage,
+      formPage,
       ping,
       echo,
-      dataEndpoint,
     ])
     const app = withMiddleware(application(routes), [trailingSlash(false)])
 
@@ -143,18 +145,56 @@ describe("routing, pages, layouts, and parts", () => {
       assert.match(refusedHtml, /kit-root/)
       assert.doesNotMatch(refusedHtml, /secret/)
 
-      const paged = await fetch(`${base}/api/data`, { method: "POST" })
-      assert.equal(paged.status, 500)
-      assert.match(JSON.stringify(await paged.json()), /an endpoint answered with page data/)
+      const pingHead = await fetch(`${base}/api/ping`, { method: "HEAD" })
+      assert.equal(pingHead.status, 200)
+      assert.equal(await pingHead.text(), "")
+
+      const formGet = await fetch(`${base}/form`)
+      assert.equal(formGet.status, 200)
+      assert.match(await formGet.text(), /<title>initial<\/title>/)
+
+      const formPost = await fetch(`${base}/form`, { method: "POST" })
+      assert.equal(formPost.status, 200)
+      const formPostHtml = await formPost.text()
+      assert.match(formPostHtml, /<title>rerendered<\/title>/)
+      assert.match(formPostHtml, /<main><p>rerendered<\/p><\/main>/)
     })
+  })
+
+  it("narrows Context state with guardRoutes and supports in-memory dispatch", async () => {
+    const requireUser = (ctx) =>
+      taskOf(ctx.state.$$tag === "Just" ? okResult(ctx.state.value) : redirectResult("/login"))
+    const protectedRoutes = guardRoutes(requireUser, [
+      page("/dashboard", (ctx) => line(`hello:${ctx.state}`)),
+      getEndpoint("/api/me", (ctx) => taskOf(text(`user:${ctx.state}`))),
+    ])
+    const app = applicationWith(protectedRoutes, (req) => {
+      const hdr = mapGet(req.headers, "x-user")
+      return taskOf(hdr ? Just(hdr) : Nothing)
+    })
+
+    const anonPage = await wait(dispatch(app, requestOf("GET", "/dashboard", strMap(), "")))
+    assert.equal(anonPage.status, 303)
+    assert.equal(anonPage.body.location, "/login")
+
+    const authedPage = await wait(
+      dispatch(app, requestOf("GET", "/dashboard", strMap({ "x-user": "ada" }), "")),
+    )
+    assert.equal(authedPage.status, 200)
+    assert.match(authedPage.body.text, /hello:ada/)
+
+    const authedApi = await wait(
+      dispatch(app, requestOf("GET", "/api/me", strMap({ "x-user": "ada" }), "")),
+    )
+    assert.equal(authedApi.status, 200)
+    assert.equal(authedApi.body.text, "user:ada")
   })
 
   it("computes ETags, returns 304 for matching GET/HEAD, and appends Vary: cookie", async () => {
     const tagged = withMiddleware(
       application([
-        onMethod(
+        onPost(
           page("/ping", () => line("hello")),
-          "POST",
           () => taskOf(Respond(text("wrote"))),
         ),
       ]),

@@ -71,6 +71,14 @@ export function arrayOfJson(value) {
   return Array.isArray(value) ? value.slice() : []
 }
 
+export function maybeArrayOfJson(value) {
+  return Array.isArray(value) ? Just(value.slice()) : Nothing
+}
+
+export function maybeObjOfJson(value) {
+  return record(value) ? Just(value) : Nothing
+}
+
 export function entriesOfJson(value) {
   if (!record(value)) return []
   return Object.keys(value).map((key) => Entry(key, value[key]))

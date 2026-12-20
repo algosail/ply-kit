@@ -350,17 +350,18 @@
     unit ] cons Effect
 ;
 
-'' Enables client-side navigation, partial fragment swaps, and history scroll restoration once per document.
-..def startNavigation ( -- )
-  hasDocument navOn read not and
-  [ navOn true write
-    setScrollManual
-    stampInitial
-    [ handleSubmit ] listenSubmits
-    [ handleClick ] listenClicks
-    [ handlePop ] listenPop ]
-  [ ]
-  if
+'' Returns an Effect enabling client-side navigation, partial fragment swaps, and history scroll restoration once per document.
+..def startNavigation ( -- ( Effect Unit ) )
+  [ hasDocument navOn read not and
+    [ navOn true write
+      setScrollManual
+      stampInitial
+      [ handleSubmit ] listenSubmits
+      [ handleClick ] listenClicks
+      [ handlePop ] listenPop ]
+    [ ]
+    if
+    unit ] Effect
 ;
 
 ' --------------------------------------------------------------------------------------------------
@@ -420,13 +421,14 @@
   openWithRefs
 ;
 
-'' Connects the /live WebSocket once to refresh fragments on server push events and reconnect on close.
-..def startLiveSync ( -- )
-  hasWebSocket liveOn read not and
-  [ liveOn true write
-    false 1000 connectLive ]
-  [ ]
-  if
+'' Returns an Effect connecting the /live WebSocket once to refresh fragments on server push events.
+..def startLiveSync ( -- ( Effect Unit ) )
+  [ hasWebSocket liveOn read not and
+    [ liveOn true write
+      false 1000 connectLive ]
+    [ ]
+    if
+    unit ] Effect
 ;
 
 ' --------------------------------------------------------------------------------------------------

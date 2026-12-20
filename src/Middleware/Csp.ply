@@ -1,18 +1,20 @@
 '' Content-Security-Policy builder. The four secure defaults stay unless replaced.
-'' setDirective replaces a directive; allowDirective / allowScript / allowStyle append to an existing
-'' directive so dev import-map script hashes are preserved.
-'' reportOnly writes the report-only header. Directives are sorted so one policy is one string.
+'' setDirective replaces a directive; allowDirective / allowScript / allowStyle append tokens
+'' without duplicating existing tokens so dev import-map script hashes are preserved.
 
-.use "@plylang/prelude" concat equal map ;
-.use "@plylang/maybe" fromMaybe ;
-.use "@plylang/strings" joinWith contains ;
+.use "@plylang/prelude" concat equal not map filter fold elem append ;
+.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/strings" split trim joinWith ;
 .use "@plylang/map" Map Entry emptyMap insert insertWith lookup toEntries ;
 .use "Http/Response" Response withHeader ;
 .use "Middleware" Middleware after ;
 .use "Html/Render" importMapCspSource ;
 
-'' Content-Security-Policy directive map and report-only flag.
-..data CspPolicy .rules (Map Str Str) .report Bool ;
+'' Enforcement mode for a Content-Security-Policy header.
+..data CspMode | Enforce | ReportOnly ;
+
+'' Content-Security-Policy directive map and enforcement mode.
+..data CspPolicy .rules (Map Str Str) .mode CspMode ;
 
 .def ownRules ( -- ( Map Str Str ) )
   emptyMap
@@ -22,28 +24,33 @@
   "object-src" "'none'" insert
 ;
 
-'' The hash sits above the name. An empty source leaves the map as it arrived.
 .def scriptRules ( ( Map Str Str ) -- ( Map Str Str ) )
-  importMapCspSource dup "" equal
-  [ drop ]
-  [ "script-src" swap insert ]
-  if
+  importMapCspSource
+  [ Just -> Just>> "script-src" swap insert,
+    Nothing -> drop ] call
 ;
 
 '' The four defaults, and the dev import map hash when one was defined.
-..def defaultCsp ( -- CspPolicy ) ownRules scriptRules false CspPolicy ;
+..def defaultCsp ( -- CspPolicy ) ownRules scriptRules Enforce CspPolicy ;
 
 '' The directive name is under the value. Replaces any previous value for that directive.
 ..def setDirective ( CspPolicy Str Str -- CspPolicy ) pick rules>> unrot insert >>rules ;
 
-.def mergedRule ( Str Str -- Str )
-  dup2 contains
-  [ drop ]
-  [ " " swap concat concat ]
-  if
+.def tokensOf ( Str -- ( Array Str ) )
+  " " split [ trim ] map [ "" equal not ] filter
 ;
 
-'' Appends tokens to an existing directive (or creates it if absent). Preserves dev script hashes.
+.def addUniqueToken ( ( Array Str ) Str -- ( Array Str ) )
+  dup2 elem [ drop ] [ append ] if
+;
+
+.def mergedRule ( Str Str -- Str )
+  [ tokensOf ] bia
+  swap [ addUniqueToken ] fold
+  " " joinWith
+;
+
+'' Appends tokens to an existing directive (or creates it if absent) with token-level deduplication.
 ..def allowDirective ( CspPolicy Str Str -- CspPolicy )
   pick rules>> unrot [ mergedRule ] insertWith >>rules
 ;
@@ -51,34 +58,47 @@
 '' Appends a source token to the script-src directive.
 ..def allowScript ( CspPolicy Str -- CspPolicy ) "script-src" swap allowDirective ;
 
-.example "allowAppends" < "'self' https://cdn.example" >
+.example "allowAppends" < "'self' https://cdn.example" Just >
   defaultCsp "script-src" "'self'" setDirective "https://cdn.example" allowScript
-  rules>> "script-src" lookup "" fromMaybe
+  rules>> "script-src" lookup
+;
+
+.test "allowDoesNotSkipPrefixToken" < "'self' https://cdn.example/v1 https://cdn.example" Just >
+  defaultCsp
+  "script-src" "'self' https://cdn.example/v1" setDirective
+  "https://cdn.example" allowScript
+  rules>> "script-src" lookup
+;
+
+.test "allowDeduplicatesExactToken" < "'self' https://cdn.example" Just >
+  defaultCsp
+  "script-src" "'self' https://cdn.example" setDirective
+  "https://cdn.example" allowScript
+  rules>> "script-src" lookup
 ;
 
 '' Appends a source token to the style-src directive.
 ..def allowStyle ( CspPolicy Str -- CspPolicy ) "style-src" swap allowDirective ;
 
-.example "allowCreates" < "'self' 'unsafe-inline'" >
+.example "allowCreates" < "'self' 'unsafe-inline'" Just >
   defaultCsp "'self' 'unsafe-inline'" allowStyle
-  rules>> "style-src" lookup "" fromMaybe
+  rules>> "style-src" lookup
 ;
 
 '' Uses the report-only header instead of the enforcing one.
-..def reportOnly ( CspPolicy -- CspPolicy ) true >>report ;
+..def reportOnly ( CspPolicy -- CspPolicy ) ReportOnly >>mode ;
 
 .def entryDirective ( ( Entry Str Str ) -- Str ) Entry>> " " swap concat concat ;
 
 .def policyText ( ( Map Str Str ) -- Str ) toEntries [ entryDirective ] map "; " joinWith ;
 
-.def cspField ( Bool -- Str )
-  [ "content-security-policy-report-only" ]
-  [ "content-security-policy" ]
-  if
+.def cspField ( CspMode -- Str )
+  ReportOnly -> drop "content-security-policy-report-only",
+  Enforce -> drop "content-security-policy"
 ;
 
 .def policyHeader ( Response CspPolicy -- Response )
-  [ report>> cspField ] [ rules>> policyText ] bi withHeader
+  [ mode>> cspField ] [ rules>> policyText ] bi withHeader
 ;
 
 '' Middleware that writes this CSP policy header on the response.

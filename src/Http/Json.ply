@@ -1,6 +1,6 @@
 '' JSON the host already understands. A record, a list, a string, a number, a bool, or null.
 
-.use "@plylang/prelude" chain equal not ;
+.use "@plylang/prelude" map chain equal not ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/map" Entry ;
 
@@ -34,6 +34,12 @@
 '' Extracts the elements of a JSON array (empty array if not a JSON array).
 ..foreign arrayOfJson ( Json -- ( Array Json ) ) ;
 
+'' Extracts the elements of a JSON array, returning Nothing if not a JSON array.
+..foreign maybeArrayOfJson ( Json -- ( Maybe ( Array Json ) ) ) ;
+
+'' Returns Just the Json value when it is a JSON object, or Nothing otherwise.
+..foreign maybeObjOfJson ( Json -- ( Maybe Json ) ) ;
+
 '' Extracts key/value entries of a JSON object (empty array if not a JSON object).
 ..foreign entriesOfJson ( Json -- ( Array ( Entry Str Json ) ) ) ;
 
@@ -64,27 +70,62 @@
 '' Sets a boolean property on a JSON object.
 ..def putBool ( Json Str Bool -- Json ) boolJson insertJson ;
 
-'' Reads a string property from a JSON object, defaulting to "".
-..def strAt ( Json Str -- Str ) atJson [ strOfJson ] chain "" fromMaybe ;
+'' Sets a JSON null property on a JSON object.
+..def putNull ( Json Str -- Json ) nullJson insertJson ;
 
-.example "strAtReads" < "ada" > emptyJson "name" "ada" putStr "name" strAt ;
+'' Sets a JSON array property on a JSON object.
+..def putArray ( Json Str ( Array Json ) -- Json ) arrayJson insertJson ;
+
+'' Sets an optional property on a JSON object when Just, omitting it when Nothing.
+..def putMaybe ( Json Str ( Maybe a ) ( a -- Json ) -- Json )
+  swap
+  [ Just -> Just>> swap call insertJson,
+    Nothing -> drop2 drop ] call
+;
+
+'' Reads a string property from a JSON object, returning Nothing if absent or non-string (preserves "").
+..def optStrAt ( Json Str -- ( Maybe Str ) ) atJson [ strOfJson ] chain ;
 
 .def nonEmptyStr ( Str -- ( Maybe Str ) ) dup "" equal [ drop Nothing ] [ Just ] if ;
 
 '' Reads a non-empty string property from a JSON object, returning Nothing if absent, null, or "".
 ..def maybeStrAt ( Json Str -- ( Maybe Str ) )
-  atJson [ strOfJson ] chain [ nonEmptyStr ] chain
+  optStrAt [ nonEmptyStr ] chain
 ;
 
-.example "maybeStrAtEmpty" < "" > emptyJson "bio" "" putStr "bio" maybeStrAt "" fromMaybe ;
+.example "maybeStrAtEmpty" < Nothing > emptyJson "bio" "" putStr "bio" maybeStrAt ;
 
-.example "maybeStrAtPresent" < "hi" > emptyJson "bio" "hi" putStr "bio" maybeStrAt "" fromMaybe ;
+.example "optStrAtEmpty" < "" Just > emptyJson "bio" "" putStr "bio" optStrAt ;
+
+.example "maybeStrAtPresent" < "hi" Just > emptyJson "bio" "hi" putStr "bio" maybeStrAt ;
+
+'' Reads a numeric property from a JSON object, returning Nothing if absent, null, or non-number.
+..def maybeNumAt ( Json Str -- ( Maybe Num ) ) atJson [ numOfJson ] chain ;
+
+'' Reads a boolean property from a JSON object, returning Nothing if absent, null, or non-boolean.
+..def maybeBoolAt ( Json Str -- ( Maybe Bool ) ) atJson [ boolOfJson ] chain ;
+
+'' Reads a SQLite-style numeric boolean (0 = false, non-zero = true), returning Nothing if absent/null.
+..def maybeBoolNumAt ( Json Str -- ( Maybe Bool ) )
+  maybeNumAt [ 0 equal not ] map
+;
+
+'' Reads a JSON array property from a JSON object, returning Nothing if absent or not an array.
+..def maybeArrayAt ( Json Str -- ( Maybe ( Array Json ) ) ) atJson [ maybeArrayOfJson ] chain ;
+
+'' Reads a nested JSON object property, returning Nothing if absent or not an object.
+..def maybeObjAt ( Json Str -- ( Maybe Json ) ) atJson [ maybeObjOfJson ] chain ;
+
+'' Reads a string property from a JSON object, defaulting to "".
+..def strAt ( Json Str -- Str ) optStrAt "" fromMaybe ;
+
+.example "strAtReads" < "ada" > emptyJson "name" "ada" putStr "name" strAt ;
 
 '' Reads a numeric property from a JSON object, defaulting to 0.
-..def numAt ( Json Str -- Num ) atJson [ numOfJson ] chain 0 fromMaybe ;
+..def numAt ( Json Str -- Num ) maybeNumAt 0 fromMaybe ;
 
 '' Reads a boolean property from a JSON object, defaulting to false.
-..def boolAt ( Json Str -- Bool ) atJson [ boolOfJson ] chain false fromMaybe ;
+..def boolAt ( Json Str -- Bool ) maybeBoolAt false fromMaybe ;
 
 '' Reads a SQLite-style numeric boolean (0 = false, non-zero = true) from a JSON object.
 ..def boolNumAt ( Json Str -- Bool ) numAt 0 equal not ;

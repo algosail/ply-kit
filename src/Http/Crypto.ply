@@ -1,8 +1,25 @@
 '' Thin cryptographic primitives backed by node:crypto.
 '' Higher-level cookie signing, CSRF tokens, ETag hashing, and CSP hashes are written in Ply.
 
-'' Computes an HMAC-SHA-256 signature from a secret key and input string.
-..foreign hmacSha256 ( Str Str -- Str ) ;
+.use "@plylang/prelude" equal ;
+.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/effect" Effect ;
+
+'' Typed secret key wrapper to prevent swapping secret and payload arguments and forbid empty secrets.
+..newtype Secret = Str ;
+
+'' Constructs a Secret from a non-empty string, returning Nothing if the string is empty.
+..def secret ( Str -- ( Maybe Secret ) )
+  dup "" equal
+  [ drop Nothing ]
+  [ Secret Just ]
+  if
+;
+
+.foreign rawHmacSha256 ( Str Str -- Str ) ;
+
+'' Computes an HMAC-SHA-256 signature from a Secret key and input string.
+..def hmacSha256 ( Secret Str -- Str ) [ Secret>> ] dip rawHmacSha256 ;
 
 '' Computes a standard base64-encoded SHA-256 digest of a string.
 ..foreign sha256Base64 ( Str -- Str ) ;
@@ -10,8 +27,10 @@
 '' Computes a base64url-encoded SHA-256 digest of a string.
 ..foreign sha256Base64Url ( Str -- Str ) ;
 
-'' Generates the requested number of cryptographically random bytes encoded as base64url.
-..foreign randomBytesBase64Url ( Num -- Str ) ;
+.foreign rawRandomBytesBase64Url ( Num -- Str ) ;
+
+'' Returns an Effect generating the requested number of cryptographically random bytes encoded as base64url.
+..def randomBytesBase64Url ( Num -- ( Effect Str ) ) [ rawRandomBytesBase64Url ] cons Effect ;
 
 '' Compares two strings in constant time to prevent timing side-channels.
 ..foreign timingEqual ( Str Str -- Bool ) ;

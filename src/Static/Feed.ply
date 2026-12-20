@@ -1,4 +1,4 @@
-'' A robots.txt file, a sitemap, and an RSS 2.0 feed, as ordinary routes.
+'' A robots.txt file, a sitemap, and an RSS 2.0 feed, as ordinary endpoint routes.
 
 .use "@plylang/prelude" concat map fold of ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
@@ -6,7 +6,7 @@
 .use "@plylang/task" Task ;
 .use "Http/Context" Context ;
 .use "Http/Response" Response text body ;
-.use "Route" Route methodHandler endpoint staticRoute ActionResult Respond ;
+.use "Route" Route getEndpoint ;
 .use "Html/Document" escapeText ;
 
 '' Default permissive robots.txt body allowing all user agents on /.
@@ -34,28 +34,25 @@
   "</urlset>" concat
 ;
 
-'' The signature picks Task, so of is that instance.
-.def futureReply ( ( Context s ) Response -- ( Task ActionResult ) ) nip Respond of ;
-
-.def fixedReply ( Response -- ( ( Context s ) -- ( Task ActionResult ) ) )
-  [ futureReply ] cons
+.def fixedReply ( Response -- ( ( Context s ) -- ( Task Response ) ) )
+  of [ nip ] cons
 ;
 
-'' Static route serving default robots.txt at /robots.txt.
+'' Route serving default robots.txt at /robots.txt.
 ..def robots ( -- ( Route s ) )
-  "/robots.txt" "GET" robotsTxt text fixedReply methodHandler endpoint staticRoute
+  "/robots.txt" robotsTxt text fixedReply getEndpoint
 ;
 
 '' Serves `/robots.txt` advertising `<origin>/sitemap.xml`.
 ..def robotsWith ( Str -- ( Route s ) )
   rootOrigin "/sitemap.xml" concat robotsSitemap text fixedReply
-  "GET" swap methodHandler "/robots.txt" swap endpoint staticRoute
+  "/robots.txt" swap getEndpoint
 ;
 
-'' Static route serving an XML sitemap at /sitemap.xml for an origin and list of paths.
+'' Route serving an XML sitemap at /sitemap.xml for an origin and list of paths.
 ..def sitemap ( Str ( Array Str ) -- ( Route s ) )
   sitemapXml "application/xml; charset=utf-8" swap body fixedReply
-  "GET" swap methodHandler "/sitemap.xml" swap endpoint staticRoute
+  "/sitemap.xml" swap getEndpoint
 ;
 
 '' Single RSS 2.0 feed entry with title, link, and optional id, published date, summary, and author.
@@ -148,7 +145,6 @@
   swap [ itemXml ] cons map "" [ concat ] fold
 ;
 
-'' The description, or the title when the description was left empty.
 .def feedText ( Feed -- Str ) [ description>> ] [ title>> ] bi fromMaybe ;
 
 .def selfLink ( Feed -- Str )
@@ -179,17 +175,13 @@
   feedXml "application/rss+xml; charset=utf-8" swap body
 ;
 
-.def feedBody ( ( Array FeedItem ) Feed -- Response )
-  feedXml "application/xml; charset=utf-8" swap body
-;
-
-.def feedGet ( ( Context s ) Feed ( ( Context s ) -- ( Task ( Array FeedItem ) ) ) -- ( Task ActionResult ) )
-  [ swap ] dip call swap [ feedBody Respond ] cons map
+.def feedGet ( ( Context s ) Feed ( ( Context s ) -- ( Task ( Array FeedItem ) ) ) -- ( Task Response ) )
+  [ swap ] dip call swap [ feedResponse ] cons map
 ;
 
 '' RSS 2.0 at the feed's path. Receives Context s so items can query Worker bindings or state.
 ..def feed ( Feed ( ( Context s ) -- ( Task ( Array FeedItem ) ) ) -- ( Route s ) )
-  over pattern>> unrot [ feedGet ] cons cons "GET" swap methodHandler endpoint staticRoute
+  over pattern>> unrot [ feedGet ] cons cons getEndpoint
 ;
 
 ' --------------------------------------------------------------------------------------------------

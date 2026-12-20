@@ -1,15 +1,16 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
+import { Just, Nothing } from "@plylang/maybe"
 
-export function writeUtf8(path, text) {
+export function rawWriteUtf8(path, text) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, text)
 }
 
-export function readUtf8(path) {
+export function rawReadUtf8(path) {
   try {
-    return readFileSync(path, "utf8")
+    return Just(readFileSync(path, "utf8"))
   } catch {
-    return ""
+    return Nothing
   }
 }

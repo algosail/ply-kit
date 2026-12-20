@@ -1,10 +1,14 @@
 '' What arrived. Request is a plain Ply record; headers are stored lowercase.
 
-.use "@plylang/prelude" equal notEqual alt inc concat of map filter fold ;
+.use "@plylang/prelude"
+  Show Setoid Ord equal notEqual lte alt inc concat of map filter fold append
+;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/either" Either Left Right ;
 .use "@plylang/arrays" head ;
-.use "@plylang/strings" split trim toLower indexOf startsWith stripPrefix take skip replaceAll ;
+.use "@plylang/strings"
+  split trim toLower toUpper indexOf startsWith stripPrefix take skip replaceAll
+;
 .use "@plylang/map" Map Entry emptyMap insert insertWith lookup fromEntries toEntries ;
 .use "@plylang/task" Task ;
 .use "Http/Json" Json jsonFromStr ;
@@ -16,19 +20,69 @@
 '' Returns an empty platform Bindings map.
 ..foreign emptyBindings ( -- Bindings ) ;
 
-'' Reads a string binding (such as a secret or env var) from Bindings, returning "" if absent.
-..foreign bindingStr ( Bindings Str -- Str ) ;
+'' Reads a non-empty string binding (such as a secret or env var) from Bindings.
+..foreign binding ( Bindings Str -- ( Maybe Str ) ) ;
 
-.example "missingBindingStr" < "" > emptyBindings "SESSION_SECRET" bindingStr ;
+.example "missingBinding" < Nothing > emptyBindings "SESSION_SECRET" binding ;
 
 '' Returns true when a non-null binding with the given name exists in Bindings.
 ..foreign hasBinding ( Bindings Str -- Bool ) ;
 
 .example "missingBindingFlag" < false > emptyBindings "DB" hasBinding ;
 
-'' Incoming HTTP request with method, URL, lowercase headers, lazy body task, client IP, bindings, and CSRF token.
+'' Typed HTTP request method.
+..data HttpMethod
+  | HttpGet
+  | HttpPost
+  | HttpPut
+  | HttpPatch
+  | HttpDelete
+  | HttpHead
+  | HttpOptions
+  | HttpCustom Str
+;
+
+'' Renders an HttpMethod as its uppercase HTTP token string.
+..def methodName ( HttpMethod -- Str )
+  HttpGet -> drop "GET",
+  HttpPost -> drop "POST",
+  HttpPut -> drop "PUT",
+  HttpPatch -> drop "PATCH",
+  HttpDelete -> drop "DELETE",
+  HttpHead -> drop "HEAD",
+  HttpOptions -> drop "OPTIONS",
+  HttpCustom -> HttpCustom>>
+;
+
+'' Parses an HTTP method string (case-insensitive, blank defaults to HttpGet) into HttpMethod.
+..def parseMethod ( Str -- HttpMethod )
+  trim toUpper
+  [ "" -> drop HttpGet,
+    "GET" -> drop HttpGet,
+    "POST" -> drop HttpPost,
+    "PUT" -> drop HttpPut,
+    "PATCH" -> drop HttpPatch,
+    "DELETE" -> drop HttpDelete,
+    "HEAD" -> drop HttpHead,
+    "OPTIONS" -> drop HttpOptions,
+    _ -> HttpCustom ] call
+;
+
+.impl Show HttpMethod
+  .show [ methodName ]
+;
+
+.impl Setoid HttpMethod
+  .equal [ [ methodName ] bia equal ]
+;
+
+.impl Ord HttpMethod
+  .lte [ [ methodName ] bia lte ]
+;
+
+'' Incoming HTTP request with typed method, URL, lowercase headers, lazy body task, client IP, bindings, and CSRF token.
 ..data Request
-  .method Str
+  .method HttpMethod
   .url Str
   .headers (Map Str Str)
   .body (Task (Either Str Str))
@@ -37,31 +91,51 @@
   .csrfToken (Maybe Str)
 ;
 
-.def normMethod ( Str -- Str ) dup "" equal [ drop "GET" ] [ ] if ;
-
 .def lowerEntry ( ( Entry Str Str ) -- ( Entry Str Str ) ) Entry>> [ toLower ] dip Entry ;
 
 .def lowerHeaders ( ( Map Str Str ) -- ( Map Str Str ) )
   toEntries [ lowerEntry ] map fromEntries
 ;
 
-'' Constructs an in-memory Request from method, URL, headers map, and body string.
+'' Constructs an in-memory Request from method string, URL, headers map, and body string.
 ..def requestOf ( Str Str ( Map Str Str ) Str -- Request )
-  [ [ normMethod ] dip2 lowerHeaders ] dip
-  Right of Nothing emptyBindings Nothing Request
+  { Right of .body
+    lowerHeaders .headers
+    .url
+    parseMethod .method
+    Nothing .client
+    emptyBindings .env
+    Nothing .csrfToken
+  } Request
 ;
 
 '' Constructs a Request from raw host inputs (used by Node Serve and Cloudflare Worker).
 ..def hostRequest ( Str Str ( Array ( Entry Str Str ) ) Str ( Maybe Str ) Bindings -- Request )
-  [ [ [ [ normMethod ] dip2 [ lowerEntry ] map fromEntries ] dip Right of ] dip2 ] keep
-  drop Nothing Request
+  { .env
+    .client
+    Right of .body
+    [ lowerEntry ] map fromEntries .headers
+    .url
+    parseMethod .method
+    Nothing .csrfToken
+  } Request
 ;
 
 '' Returns the HTTP method of a Request.
-..def methodOf ( Request -- Str ) method>> ;
+..def methodOf ( Request -- HttpMethod ) method>> ;
 
 '' Returns the full URL string of a Request.
 ..def urlOf ( Request -- Str ) url>> ;
+
+'' Returns true when the Request URL uses HTTPS (or x-forwarded-proto is https).
+..def isHttpsRequest ( Request -- Bool )
+  dup url>> "https:" startsWith
+  [ drop true ]
+  [ "x-forwarded-proto" requestHeader
+    [ Just -> Just>> toLower "https" equal,
+      Nothing -> drop false ] call ]
+  if
+;
 
 '' Returns the lowercase header map of a Request.
 ..def requestHeaders ( Request -- ( Map Str Str ) ) headers>> ;
@@ -126,38 +200,54 @@
 
 .def keptPiece ( Str -- Bool ) "" notEqual ;
 
-.def keepNew ( ( Map Str Str ) Str Str -- ( Map Str Str ) ) [ drop ] insertWith ;
+.def keepFirst ( ( Map Str Str ) Str Str -- ( Map Str Str ) ) [ drop ] insertWith ;
+
+.def decodeFormPart ( Str -- Str ) "+" " " replaceAll decodeSegment ;
 
 .def formPair ( Str -- Str Str )
   onePair
-  "+" " " replaceAll decodeSegment
-  [ decodeSegment ] dip
+  [ decodeFormPart ] bia
 ;
 
-.def takeField ( ( Map Str Str ) Str -- ( Map Str Str ) ) formPair keepNew ;
+.def appendValue ( ( Map Str ( Array Str ) ) Str Str -- ( Map Str ( Array Str ) ) )
+  <> swap append [ concat ] insertWith
+;
 
-'' The first copy of a name stays. + in a value is a space. The name is only percent-decoded.
-..def parseFormUrlEncoded ( Str -- ( Map Str Str ) )
+.def takeField ( ( Map Str ( Array Str ) ) Str -- ( Map Str ( Array Str ) ) )
+  formPair appendValue
+;
+
+'' Parses application/x-www-form-urlencoded pairs preserving all repeated values per key.
+'' Decodes + as space and percent-escapes on both keys and values.
+..def parseFormUrlEncoded ( Str -- ( Map Str ( Array Str ) ) )
   dup "" equal
   [ drop emptyMap ]
   [ "&" split [ keptPiece ] filter emptyMap [ takeField ] fold ]
   if
 ;
 
-.example "spaced" < "c d" > "a=1&a=2&b=c+d" parseFormUrlEncoded "b" lookup "" fromMaybe ;
+.example "multiValueForm" < < "1" "2" > Just >
+  "a=1&a=2&b=c+d" parseFormUrlEncoded "a" lookup
+;
 
-.example "encoded" < "c+d" > "a%20b=c%2Bd" parseFormUrlEncoded "a b" lookup "" fromMaybe ;
+.example "spacedForm" < < "c d" > Just >
+  "a+1=c+d" parseFormUrlEncoded "a 1" lookup
+;
 
-'' Parses the URL query string of a Request into a key/value map.
-..def queryOf ( Request -- ( Map Str Str ) ) url>> afterQuery parseFormUrlEncoded ;
+.example "encodedForm" < < "c+d" > Just >
+  "a%20b=c%2Bd" parseFormUrlEncoded "a b" lookup
+;
 
-.example "relUrlQuery" < "2" >
-  "GET" "/search?x=2&x=3" emptyMap "" requestOf queryOf "x" lookup "" fromMaybe
+'' Parses the URL query string of a Request into a multi-value map.
+..def queryOf ( Request -- ( Map Str ( Array Str ) ) ) url>> afterQuery parseFormUrlEncoded ;
+
+.example "relUrlQuery" < < "2" "3" > Just >
+  "GET" "/search?x=2&x=3" emptyMap "" requestOf queryOf "x" lookup
 ;
 
 .def cookiePair ( Str -- Str Str ) trim onePair decodeSegment ;
 
-.def takeCookie ( ( Map Str Str ) Str -- ( Map Str Str ) ) cookiePair keepNew ;
+.def takeCookie ( ( Map Str Str ) Str -- ( Map Str Str ) ) cookiePair keepFirst ;
 
 .def cookiePieces ( Str -- ( Map Str Str ) )
   ";" split [ trim keptPiece ] filter emptyMap [ takeCookie ] fold
@@ -175,11 +265,11 @@
 '' Parses the Cookie header of a Request into a key/value map.
 ..def requestCookies ( Request -- ( Map Str Str ) ) "cookie" requestHeader cookieMap ;
 
-.example "cooked" < "b c" >
+.example "cooked" < "b c" Just >
   "GET" "http://kit.local/"
   emptyMap "cookie" " a=b%20c; a=no" insert
   "" requestOf
-  requestCookies "a" lookup "" fromMaybe
+  requestCookies "a" lookup
 ;
 
 '' The body as text.
@@ -199,12 +289,12 @@
 '' Reads and parses the Request body as JSON.
 ..def readJson ( Request -- ( Task ( Either Str Json ) ) ) readText [ decodedJson ] map ;
 
-.def decodedFields ( ( Either Str Str ) -- ( Either Str ( Map Str Str ) ) )
+.def decodedFields ( ( Either Str Str ) -- ( Either Str ( Map Str ( Array Str ) ) ) )
   Right -> Right>> parseFormUrlEncoded Right,
   Left -> Left>> Left
 ;
 
-'' Reads and parses the Request body as URL-encoded form fields.
-..def readForm ( Request -- ( Task ( Either Str ( Map Str Str ) ) ) )
+'' Reads and parses the Request body as multi-value URL-encoded form fields.
+..def readForm ( Request -- ( Task ( Either Str ( Map Str ( Array Str ) ) ) ) )
   readText [ decodedFields ] map
 ;

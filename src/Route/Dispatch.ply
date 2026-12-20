@@ -7,7 +7,7 @@
 .use "@plylang/task" Task ;
 .use "@plylang/dom" Html ;
 .use "Route/App" App EarlyHandler ;
-.use "Http/Request" Request pathOf ;
+.use "Http/Request" Request HttpMethod HttpGet HttpHead methodName pathOf ;
 .use "Http/Context" Context contextOf ;
 .use "Route"
   Route Page Endpoint PageRoute EndpointRoute Layout PageView LayoutView routeId ActionResult
@@ -21,7 +21,6 @@
 .use "Html/Render" renderHtml fragmentHtml ;
 .use "Html/Fragment" requestedFragment findFragment ;
 
-'' Layouts loaded so far, or a response that already ended the page.
 .data Ready | Ready (Array LayoutView) | Stopped Response ;
 
 .data Pending s .app (App s) .context (Context s) ;
@@ -41,12 +40,10 @@
   if
 ;
 
-'' The whole document. Caches keep it apart from a fragment of the same address.
 .def fullPage ( ( Html Unit ) Head Num -- Response )
   [ [ renderHtml ] dip swap renderDocument ] dip htmlStatus varyPart
 ;
 
-'' One fragment. The same walk, without the document around it.
 .def fragmentPage ( ( Html Unit ) Num -- Response )
   [ renderHtml fragmentHtml ] dip htmlStatus varyPart
 ;
@@ -56,8 +53,6 @@
   _ Nothing _ _ -> [ drop ] dip2 fullPage
 ;
 
-'' Just name keeps that element when the view has it.
-'' Nothing, or a name the view does not have, renders the whole document.
 .def fragmentOrWhole ( ( Html Unit ) ( Maybe Str ) -- ( Html Unit ) ( Maybe ( Html Unit ) ) )
   _ Just -> Just>> over swap findFragment,
   _ Nothing -> drop Nothing
@@ -68,7 +63,6 @@
   finishPage
 ;
 
-'' The failure body, wrapped by the application head.
 .def documented ( ( App s ) ( Context s ) ( Html Unit ) -- Str )
   renderHtml
   [ over [ swap head>> call defaultHead swap applyHeadPatch ] dip withLiveMeta ] dip
@@ -88,17 +82,25 @@
 
 .def missing ( ( App s ) ( Context s ) -- Response ) 404 "no route" errorPageReply ;
 
-.def allowText ( ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- Str )
-  keys ", " joinWith
+.def withMethod ( ( Array HttpMethod ) HttpMethod -- ( Array HttpMethod ) )
+  dup2 elem [ drop ] [ append ] if
+;
+
+.def allowList ( ( Array HttpMethod ) -- Str ) [ methodName ] map ", " joinWith ;
+
+.def endpointAllow ( ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) ) -- Str )
+  keys dup HttpGet elem
+  [ HttpHead withMethod ]
+  [ ]
+  if
+  allowList
 ;
 
 .def missingMethod ( Str -- Response ) 405 "method" errorResponse "allow" rot withHeader ;
 
-.def withMethod ( ( Array Str ) Str -- ( Array Str ) ) dup2 elem [ drop ] [ append ] if ;
-
 .def pageAllow ( ( Route s ) -- Str )
-  Page -> Page>> handlers>> keys "GET" withMethod "HEAD" withMethod ", " joinWith,
-  Endpoint -> Endpoint>> handlers>> allowText
+  Page -> Page>> handlers>> keys HttpGet withMethod HttpHead withMethod allowList,
+  Endpoint -> Endpoint>> handlers>> endpointAllow
 ;
 
 .def paintOne ( ( Html Unit ) LayoutView -- ( Html Unit ) ) wrap>> call ;
@@ -109,7 +111,6 @@
 
 .def coverOne ( Head LayoutView -- Head ) head>> applyHeadPatch ;
 
-'' Layouts from the outside in. An inner field replaces an outer one.
 .def laid ( Head ( Array LayoutView ) -- Head ) swap [ coverOne ] fold ;
 
 .def drawingHead ( ( Drawing s ) -- HeadPatch ) [ context>> ] [ app>> head>> ] bi call ;
@@ -197,22 +198,10 @@
 ;
 
 .def drawOrPost ( ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) )
-  over method>> "GET" equal
+  over method>> HttpGet equal
   [ draw ]
   [ [ drop2 ] dip pageAllow missingMethod of ]
   if
-;
-
-'' An endpoint has no view. Page data from one is a failure.
-.def endpointReply ( ( LoadResult a ) -- Response )
-  LoadOk -> drop 500 "an endpoint answered with page data" errorResponse,
-  LoadRedirect -> LoadRedirect>> swap redirectTo,
-  LoadError -> LoadError>> errorResponse
-;
-
-.def endpointAction ( ActionResult -- Response )
-  Respond -> Respond>>,
-  Render -> Render>> endpointReply
 ;
 
 .def openRedrawView ( Ready ( Drawing s ) ( LoadResult PageView ) -- ( Task Response ) )
@@ -230,7 +219,7 @@
 
 .def redrawView ( ( LoadResult PageView ) ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) )
   _ _ _ Page -> Page>> redrawPageView,
-  _ _ _ Endpoint -> drop drop2 endpointReply of
+  _ _ _ Endpoint -> drop drop2 drop 500 "internal dispatch error" errorResponse of
 ;
 
 .def taken ( ActionResult ( App s ) ( Context s ) ( Route s ) -- ( Task Response ) )
@@ -248,16 +237,16 @@
   _ _ _ Nothing -> drop draw [ stripBody ] map
 ;
 
-.def headOrDraw ( ( App s ) ( Context s ) ( Route s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) )
-  pick method>> "HEAD" equal
-  [ "GET" lookup headGet ]
+.def headOrDraw ( ( App s ) ( Context s ) ( Route s ) ( Map HttpMethod ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) )
+  pick method>> HttpHead equal
+  [ HttpGet lookup headGet ]
   [ drop drawOrPost ]
   if
 ;
 
 .def choosePage (
   ( App s ) ( Context s ) ( Route s )
-  ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) )
+  ( Map HttpMethod ( ( Context s ) -- ( Task ActionResult ) ) )
   ( Maybe ( ( Context s ) -- ( Task ActionResult ) ) )
   -- ( Task Response )
 )
@@ -265,16 +254,42 @@
   _ _ _ _ Nothing -> drop headOrDraw
 ;
 
-.def pageMethod ( ( App s ) ( Context s ) ( Route s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) )
+.def pageMethod ( ( App s ) ( Context s ) ( Route s ) ( Map HttpMethod ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) )
   pick method>> over swap lookup choosePage
 ;
 
-.def chosen ( ( Context s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) ( Maybe ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) )
-  _ _ Just -> nip Just>> call [ endpointAction ] map,
-  _ _ Nothing -> drop nip allowText missingMethod of
+.def finishEndpointHead (
+  ( Context s )
+  ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) )
+  ( Maybe ( ( Context s ) -- ( Task Response ) ) )
+  -- ( Task Response )
+)
+  _ _ Just -> nip Just>> call [ stripBody ] map,
+  _ _ Nothing -> drop nip endpointAllow missingMethod of
 ;
 
-.def answerOn ( ( Context s ) ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Task Response ) )
+.def endpointHeadFallback (
+  ( Context s )
+  ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) )
+  -- ( Task Response )
+)
+  over method>> HttpHead equal
+  [ dup HttpGet lookup finishEndpointHead ]
+  [ nip endpointAllow missingMethod of ]
+  if
+;
+
+.def chosen (
+  ( Context s )
+  ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) )
+  ( Maybe ( ( Context s ) -- ( Task Response ) ) )
+  -- ( Task Response )
+)
+  _ _ Just -> nip Just>> call,
+  _ _ Nothing -> drop endpointHeadFallback
+;
+
+.def answerOn ( ( Context s ) ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) ) -- ( Task Response ) )
   over method>> over swap lookup chosen
 ;
 
@@ -285,11 +300,11 @@
 
 .def claimed ( ( Context s ) ( RouteMatch s ) -- ( Context s ) )
   dup params>> swapd >>params
-  swap route>> routeId >>routeId
+  swap route>> routeId Just >>routeId
 ;
 
 .def replyMatch ( ( App s ) ( Context s ) ( RouteMatch s ) -- ( Task Response ) )
-  dup route>> [ claimed ] dip dispatchRoute
+  route>> dispatchRoute
 ;
 
 .def replyOf ( ( App s ) ( Context s ) ( Maybe ( RouteMatch s ) ) -- ( Task Response ) )
@@ -322,7 +337,6 @@
 
 .def continue ( s ( App s ) Request -- ( Task Response ) ) unrot aim ;
 
-'' State, then the route, then the middleware.
 .def settled ( ( App s ) Request -- ( Task Response ) )
   dup [ over state>> call ] dip
   swap [ [ continue ] cons cons ] dip swap chain

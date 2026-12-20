@@ -1,9 +1,9 @@
 '' A response on the wire. Data is not one of these: by then the page is markup.
 '' cookies are the Set-Cookie lines. The host writes them as they are.
 
-.use "@plylang/prelude" concat equal show elem any append ;
+.use "@plylang/prelude" concat equal show elem any append map fold ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
-.use "@plylang/strings" toLower startsWith contains ;
+.use "@plylang/strings" toLower trim split startsWith contains ;
 .use "@plylang/map" Map Entry emptyMap insert lookup member toEntries fromEntries ;
 .use "Http/Json" Json emptyJson strJson strFromJson insertJson ;
 .use "Live/Broker" ChannelId ;
@@ -15,221 +15,212 @@
 '' Opaque binary byte buffer returned by binary HTTP responses.
 ..foreign Bytes ;
 
-'' Payload of a UTF-8 text HTTP response.
-..data TextBody
-  .status Num
-  .headers (Map Str Str)
-  .cookies (Array Str)
-  .type Str
-  .body Str
+'' Valid HTTP redirect status codes (301, 302, 303, 307, 308).
+..data RedirectStatus
+  | MovedPermanently
+  | Found
+  | SeeOther
+  | TemporaryRedirect
+  | PermanentRedirect
 ;
 
-'' Payload of a binary HTTP response.
-..data BinaryBody
-  .status Num
-  .headers (Map Str Str)
-  .cookies (Array Str)
-  .type Str
-  .bytes Bytes
+'' Numeric HTTP status code for a RedirectStatus.
+..def redirectStatusCode ( RedirectStatus -- Num )
+  MovedPermanently -> drop 301,
+  Found -> drop 302,
+  SeeOther -> drop 303,
+  TemporaryRedirect -> drop 307,
+  PermanentRedirect -> drop 308
 ;
 
-'' Payload of an HTTP redirect response.
-..data RedirectBody
-  .status Num
-  .location Str
-  .headers (Map Str Str)
-  .cookies (Array Str)
-;
-
-'' Payload of a structured HTTP error response.
-..data ErrorBody
-  .status Num
-  .message Str
-  .headers (Map Str Str)
-  .cookies (Array Str)
-;
-
-'' Payload of a streaming Server-Sent Events HTTP response.
-..data StreamBody
-  .status Num
-  .headers (Map Str Str)
-  .cookies (Array Str)
-  .heartbeatMs Num
-  .channelId ChannelId
-  .replayBody Str
+'' Body payload of an HTTP Response.
+..data ResponseBody
+  | EmptyBody
+  | TextBody .contentType Str .text Str
+  | BinaryBody .contentType Str .bytes Bytes
+  | RedirectBody .location Str
+  | ErrorBody .message Str
+  | StreamBody .heartbeatMs (Maybe Num) .channelId ChannelId .replayBody Str
 ;
 
 '' HTTP response value produced by Kit handlers and middleware.
 ..data Response
-  | TextResponse TextBody
-  | Binary BinaryBody
-  | Redirect RedirectBody
-  | ErrorResponse ErrorBody
-  | StreamResponse StreamBody
+  .status Num
+  .headers (Map Str Str)
+  .cookies (Array Str)
+  .body ResponseBody
 ;
 
 '' The value the host writes. The type and the location are already headers. WireStream is the open channel.
 ..data WireResponse
   | WireText .status Num .headers (Array (Entry Str Str)) .cookies (Array Str) .body Str
   | WireBytes .status Num .headers (Array (Entry Str Str)) .cookies (Array Str) .bytes Bytes
-  | WireStream .status Num .headers (Array (Entry Str Str)) .cookies (Array Str) .heartbeatMs Num .channelId ChannelId .replayBody Str
+  | WireStream .status Num .headers (Array (Entry Str Str)) .cookies (Array Str) .heartbeatMs (Maybe Num) .channelId ChannelId .replayBody Str
 ;
 
-.def blank ( Num Str Str -- Response ) emptyMap <> swap2 TextBody TextResponse ;
+.def makeResponse ( Num ResponseBody -- Response )
+  { .body
+    .status
+    emptyMap .headers
+    <> .cookies
+  } Response
+;
 
 '' Creates a 200 OK text Response with the given content-type and body string.
-..def body ( Str Str -- Response ) 200 unrot blank ;
+..def body ( Str Str -- Response ) TextBody 200 swap makeResponse ;
 
 '' Creates a 200 OK binary Response with the given content-type and Bytes payload.
-..def bodyBytes ( Str Bytes -- Response ) [ 200 emptyMap <> ] dip2 BinaryBody Binary ;
+..def bodyBytes ( Str Bytes -- Response ) BinaryBody 200 swap makeResponse ;
 
 '' Creates a 200 OK application/json Response serialized from a Json value.
 ..def json ( Json -- Response ) strFromJson "application/json; charset=utf-8" swap body ;
 
-.example "asJson" < "\"hi\"" > "hi" strJson json bodyOf ;
+.example "asJson" < "\"hi\"" Just > "hi" strJson json bodyOf ;
 
 '' Creates a 200 OK text/plain Response.
 ..def text ( Str -- Response ) "text/plain; charset=utf-8" swap body ;
 
 .example "plain" < "200" > "hi" text statusOf show ;
 
-.example "plainBody" < "hi" > "hi" text bodyOf ;
+.example "plainBody" < "hi" Just > "hi" text bodyOf ;
 
 '' Creates a 200 OK text/html Response.
 ..def html ( Str -- Response ) "text/html; charset=utf-8" swap body ;
 
 '' Creates a 204 No Content Response with an empty body.
-..def noContent ( -- Response ) 204 emptyMap <> "" "" TextBody TextResponse ;
+..def noContent ( -- Response ) 204 EmptyBody makeResponse ;
 
-.def redirectCode ( Num -- Num )
-  dup < 301 302 303 307 308 > swap elem
-  [ ] [ drop 303 ] if
+'' Creates a 304 Not Modified Response with an empty body.
+..def notModified ( -- Response ) 304 EmptyBody makeResponse ;
+
+'' Creates a redirect Response to the given location with a typed RedirectStatus.
+..def redirectTo ( Str RedirectStatus -- Response )
+  redirectStatusCode swap RedirectBody makeResponse
 ;
 
-'' Creates a redirect Response to the given location with the given status code (defaults to 303 if not a valid redirect code).
-..def redirectTo ( Str Num -- Response )
-  redirectCode swap emptyMap <> RedirectBody Redirect
-;
-
-.example "permanent" < "301" > "/next" 301 redirectTo statusOf show ;
+.example "permanent" < "301" > "/next" MovedPermanently redirectTo statusOf show ;
 
 '' Creates a 303 See Other redirect Response to the given location.
-..def redirect ( Str -- Response ) 303 redirectTo ;
+..def redirect ( Str -- Response ) SeeOther redirectTo ;
 
 .example "moved" < "303" > "/next" redirect statusOf show ;
 
 '' Creates an ErrorResponse with the given HTTP status code and message.
-..def errorResponse ( Num Str -- Response ) emptyMap <> ErrorBody ErrorResponse ;
+..def errorResponse ( Num Str -- Response ) ErrorBody makeResponse ;
 
-.example "refused" < "no" > 400 "no" errorResponse bodyOf ;
+.example "refused" < "no" Just > 400 "no" errorResponse bodyOf ;
+
+'' Creates a 201 Created Response from a Json value.
+..def created ( Json -- Response ) json 201 withStatus ;
+
+'' Creates a 400 Bad Request ErrorResponse.
+..def badRequest ( Str -- Response ) 400 swap errorResponse ;
+
+'' Creates a 401 Unauthorized ErrorResponse.
+..def unauthorized ( Str -- Response ) 401 swap errorResponse ;
+
+'' Creates a 403 Forbidden ErrorResponse.
+..def forbidden ( Str -- Response ) 403 swap errorResponse ;
+
+'' Creates a 404 Not Found ErrorResponse.
+..def notFound ( Str -- Response ) 404 swap errorResponse ;
+
+'' Creates a 422 Unprocessable Entity ErrorResponse.
+..def unprocessable ( Str -- Response ) 422 swap errorResponse ;
+
+'' Creates a 500 Internal Server Error ErrorResponse.
+..def serverError ( Str -- Response ) 500 swap errorResponse ;
 
 '' Sets the HTTP status code on a Response.
-..def withStatus ( Response Num -- Response )
-  TextResponse _ -> [ TextResponse>> ] dip >>status TextResponse,
-  Binary _ -> [ Binary>> ] dip >>status Binary,
-  Redirect _ -> [ Redirect>> ] dip redirectCode >>status Redirect,
-  ErrorResponse _ -> [ ErrorResponse>> ] dip >>status ErrorResponse,
-  StreamResponse _ -> [ StreamResponse>> ] dip >>status StreamResponse
-;
-
-.def headed ( Response Str Str -- Response )
-  TextResponse _ _ -> [ TextResponse>> dup headers>> ] dip2 insert >>headers TextResponse,
-  Binary _ _ -> [ Binary>> dup headers>> ] dip2 insert >>headers Binary,
-  Redirect _ _ -> [ Redirect>> dup headers>> ] dip2 insert >>headers Redirect,
-  ErrorResponse _ _ -> [ ErrorResponse>> dup headers>> ] dip2 insert >>headers ErrorResponse,
-  StreamResponse _ _ -> [ StreamResponse>> dup headers>> ] dip2 insert >>headers StreamResponse
-;
+..def withStatus ( Response Num -- Response ) >>status ;
 
 '' Sets a header (lowercased name) on a Response.
-..def withHeader ( Response Str Str -- Response ) swap toLower swap headed ;
+..def withHeader ( Response Str Str -- Response )
+  swap toLower swap
+  pick headers>> unrot insert >>headers
+;
 
-.example "lowered" < "1" > "ok" text "X-A" "1" withHeader "x-a" responseHeader "" fromMaybe ;
+.example "lowered" < "1" Just > "ok" text "X-A" "1" withHeader "x-a" responseHeader ;
 
-.def cookiesOf ( Response -- ( Array Str ) )
-  TextResponse -> TextResponse>> cookies>>,
-  Binary -> Binary>> cookies>>,
-  Redirect -> Redirect>> cookies>>,
-  ErrorResponse -> ErrorResponse>> cookies>>,
-  StreamResponse -> StreamResponse>> cookies>>
+'' Sets multiple headers on a Response.
+..def withHeaders ( Response ( Array ( Entry Str Str ) ) -- Response )
+  swap [ Entry>> withHeader ] fold
 ;
 
 .def holdsName ( Str Str -- Bool ) [ "=" concat ] dip startsWith ;
 
 '' Returns true if the Response already sets a cookie with the given name.
-..def hasCookie ( Response Str -- Bool ) swap cookiesOf swap [ holdsName ] cons any ;
+..def hasCookie ( Response Str -- Bool ) swap cookies>> swap [ holdsName ] cons any ;
 
 .def lined ( Response Str -- Response )
-  TextResponse _ -> [ TextResponse>> dup cookies>> ] dip append >>cookies TextResponse,
-  Binary _ -> [ Binary>> dup cookies>> ] dip append >>cookies Binary,
-  Redirect _ -> [ Redirect>> dup cookies>> ] dip append >>cookies Redirect,
-  ErrorResponse _ -> [ ErrorResponse>> dup cookies>> ] dip append >>cookies ErrorResponse,
-  StreamResponse _ -> [ StreamResponse>> dup cookies>> ] dip append >>cookies StreamResponse
+  over cookies>> swap append >>cookies
 ;
 
 '' Appends a serialized Set-Cookie header to a Response.
 ..def withCookie ( Response Cookie -- Response ) serializeCookie lined ;
 
+'' Appends multiple Set-Cookie headers to a Response.
+..def withCookies ( Response ( Array Cookie ) -- Response ) swap [ withCookie ] fold ;
+
 .example "held" < true > "ok" text "sid" "abc" cookie withCookie "sid" hasCookie ;
 
+.def varyTokens ( Str -- ( Array Str ) ) "," split [ trim toLower ] map ;
+
 .def varyText ( ( Maybe Str ) Str -- Str )
-  Just _ -> [ Just>> ", " concat ] dip concat,
+  Just _ ->
+    [ Just>> ] dip
+    over varyTokens over trim toLower elem
+    [ drop ]
+    [ [ ", " concat ] dip concat ]
+    if,
   Nothing _ -> nip
 ;
 
-'' Appends a header name to the Response Vary header.
+'' Appends a header name to the Response Vary header without duplicating existing tokens.
 ..def vary ( Response Str -- Response )
   over "vary" responseHeader swap varyText "vary" swap withHeader
 ;
 
-.example "varied" < "accept, en" >
-  "ok" text "accept" vary "en" vary "vary" responseHeader "" fromMaybe
+.example "varied" < "accept, en" Just >
+  "ok" text "accept" vary "en" vary "Accept" vary "vary" responseHeader
 ;
 
 '' Returns the HTTP status code of a Response.
-..def statusOf ( Response -- Num )
-  TextResponse -> TextResponse>> status>>,
-  Binary -> Binary>> status>>,
-  Redirect -> Redirect>> status>>,
-  ErrorResponse -> ErrorResponse>> status>>,
-  StreamResponse -> StreamResponse>> status>>
-;
-
-.def headersOf ( Response -- ( Map Str Str ) )
-  TextResponse -> TextResponse>> headers>>,
-  Binary -> Binary>> headers>>,
-  Redirect -> Redirect>> headers>>,
-  ErrorResponse -> ErrorResponse>> headers>>,
-  StreamResponse -> StreamResponse>> headers>>
-;
+..def statusOf ( Response -- Num ) status>> ;
 
 '' Looks up a response header by name (case-insensitive).
-..def responseHeader ( Response Str -- ( Maybe Str ) ) toLower swap headersOf swap lookup ;
+..def responseHeader ( Response Str -- ( Maybe Str ) ) toLower swap headers>> swap lookup ;
 
-'' Extracts the text body, redirect location, or error message from a Response (empty for binary/stream).
-..def bodyOf ( Response -- Str )
-  TextResponse -> TextResponse>> body>>,
-  Binary -> drop "",
-  Redirect -> Redirect>> location>>,
-  ErrorResponse -> ErrorResponse>> message>>,
-  StreamResponse -> drop ""
+'' Extracts the text body, redirect location, or error message from a Response, or Nothing for empty/binary/stream.
+..def bodyOf ( Response -- ( Maybe Str ) )
+  body>>
+  [ EmptyBody -> drop Nothing,
+    TextBody -> TextBody>> nip Just,
+    BinaryBody -> drop Nothing,
+    RedirectBody -> RedirectBody>> Just,
+    ErrorBody -> ErrorBody>> Just,
+    StreamBody -> drop Nothing ] call
+;
+
+.def strippedBody ( ResponseBody -- ResponseBody )
+  EmptyBody -> ,
+  TextBody -> "" >>text,
+  BinaryBody -> BinaryBody>> drop "" TextBody,
+  StreamBody -> drop "text/event-stream; charset=utf-8" "" TextBody,
+  RedirectBody -> ,
+  ErrorBody ->
 ;
 
 '' A HEAD response keeps the headers and sends no body.
 '' An open stream becomes an empty document of the same status. No listener is attached.
 ..def stripBody ( Response -- Response )
-  TextResponse -> TextResponse>> "" >>body TextResponse,
-  Binary -> Binary>> BinaryBody>> drop "" TextBody TextResponse,
-  StreamResponse ->
-    StreamResponse>> [ status>> ] [ headers>> ] [ cookies>> ] tri
-    "text/event-stream; charset=utf-8" "" TextBody TextResponse,
-  Redirect -> ,
-  ErrorResponse ->
+  dup body>> strippedBody >>body
 ;
 
-.example "head" < "" > "ok" text stripBody bodyOf ;
+.example "head" < "" Just > "ok" text stripBody bodyOf ;
 
-.def typedHeaders ( ( Map Str Str ) Str -- ( Map Str Str ) )
-  dup "" equal
+.def defaultContentType ( ( Map Str Str ) Str -- ( Map Str Str ) )
+  over "content-type" member
   [ drop ]
   [ "content-type" swap insert ]
   if
@@ -239,41 +230,36 @@
   encodeUri "location" swap insert
 ;
 
-.def channelHeaders ( ( Map Str Str ) -- ( Map Str Str ) )
-  dup "content-type" member
-  [ ]
-  [ "content-type" "text/event-stream; charset=utf-8" insert ]
-  if
-;
-
 .def errorText ( Str -- Str ) emptyJson "error" rot strJson insertJson strFromJson ;
 
-'' Headers carry the type and the location. The host writes the bytes and the stream.
-..def toWireResponse ( Response -- WireResponse )
-  TextResponse ->
-    TextResponse>> TextBody>>
+.def wireFromBody ( Num ( Map Str Str ) ( Array Str ) ResponseBody -- WireResponse )
+  _ _ _ EmptyBody -> drop [ toEntries ] dip "" WireText,
+  _ _ _ TextBody ->
+    TextBody>>
     [ swap ] dip
-    [ [ typedHeaders toEntries ] dip ] dip
+    [ [ defaultContentType toEntries ] dip ] dip
     WireText,
-  Binary ->
-    Binary>> BinaryBody>>
+  _ _ _ BinaryBody ->
+    BinaryBody>>
     [ swap ] dip
-    [ [ typedHeaders toEntries ] dip ] dip
+    [ [ defaultContentType toEntries ] dip ] dip
     WireBytes,
-  Redirect ->
-    Redirect>> RedirectBody>>
-    [ swap locatedHeaders toEntries ] dip
+  _ _ _ RedirectBody ->
+    RedirectBody>>
+    swap [ locatedHeaders toEntries ] dip
     "" WireText,
-  ErrorResponse ->
-    ErrorResponse>> ErrorBody>>
-    rot
-    [ [ "application/json; charset=utf-8" typedHeaders toEntries ] dip ] dip
+  _ _ _ ErrorBody ->
+    ErrorBody>>
+    [ [ "application/json; charset=utf-8" defaultContentType toEntries ] dip ] dip
     errorText WireText,
-  StreamResponse ->
-    StreamResponse>> StreamBody>>
-    [ [ channelHeaders toEntries ] dip2 ] dip2
+  _ _ _ StreamBody ->
+    StreamBody>>
+    [ [ "text/event-stream; charset=utf-8" defaultContentType toEntries ] dip ] dip3
     WireStream
 ;
+
+'' Headers carry the type and the location. The host writes the bytes and the stream.
+..def toWireResponse ( Response -- WireResponse ) Response>> wireFromBody ;
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
@@ -283,11 +269,11 @@
   WireStream -> drop ""
 ;
 
-.def wireHeader ( WireResponse Str -- Str )
+.def wireHeader ( WireResponse Str -- ( Maybe Str ) )
   swap
-  [ WireText -> WireText>> drop2 nip fromEntries swap lookup "" fromMaybe,
-    WireBytes -> WireBytes>> drop2 nip fromEntries swap lookup "" fromMaybe,
-    WireStream -> drop2 "" ] call
+  [ WireText -> WireText>> drop2 nip fromEntries swap lookup,
+    WireBytes -> WireBytes>> drop2 nip fromEntries swap lookup,
+    WireStream -> drop2 Nothing ] call
 ;
 
 .test "session" < "sid=abc; Path=/; HttpOnly; Secure; SameSite=lax" >
@@ -311,8 +297,13 @@
 ;
 
 '' The type moves onto the header the host writes.
-.test "typedPlain" < "text/plain; charset=utf-8" >
+.test "typedPlain" < "text/plain; charset=utf-8" Just >
   "hi" text toWireResponse "content-type" wireHeader
+;
+
+'' Explicit content-type header is preserved over default.
+.test "explicitContentTypeKept" < "text/custom" Just >
+  "hi" text "content-type" "text/custom" withHeader toWireResponse "content-type" wireHeader
 ;
 
 '' An error response is the JSON the host used to build itself.
@@ -321,4 +312,4 @@
 ;
 
 '' A space in the location is encoded before the host sees it.
-.test "spacedLocation" < "/a%20b" > "/a b" redirect toWireResponse "location" wireHeader ;
+.test "spacedLocation" < "/a%20b" Just > "/a b" redirect toWireResponse "location" wireHeader ;

@@ -1,11 +1,8 @@
 '' An application SSE channel. The path is chosen and is not /live.
 '' The response stays open. The host writes events to whoever is listening.
-'' A comment heartbeat keeps the connection from looking idle. The default is 15 seconds.
-'' Zero and below send no heartbeat. withReplay supplies what a reconnecting browser missed.
-'' Without that, an event sent while nobody was listening is gone.
-'' Copies of a channel hold its ChannelId. The listeners live under that id.
+'' A comment heartbeat keeps the connection from looking idle (default Just 15000 ms; Nothing disables).
 
-.use "@plylang/prelude" concat equal notEqual show map filter fold of append ;
+.use "@plylang/prelude" concat equal notEqual gt show map filter fold of append ;
 .use "@plylang/maybe" Maybe Just Nothing ;
 .use "@plylang/strings" split joinWith ;
 .use "@plylang/map" Map emptyMap insert ;
@@ -13,16 +10,15 @@
 .use "@plylang/task" Task ;
 .use "Live/Event" LiveEvent liveEvent withEventType withEventId withRetry ;
 .use "Live/Broker" ChannelId newChannelId publishEvent ;
-.use "Http/Response" Response StreamResponse StreamBody statusOf responseHeader bodyOf ;
+.use "Http/Response" Response ResponseBody StreamBody statusOf responseHeader bodyOf ;
 .use "Http/Request" Request requestHeader requestOf ;
 .use "Http/Context" Context ;
-.use "Route" Route endpoint methodHandler ActionResult Respond ;
+.use "Route" Route getEndpoint ;
 
-'' The path, the heartbeat, the replay callback, and the id the host listens on.
-'' withHeartbeat and withReplay copy this record. Both hold the same channelId.
+'' The path, optional heartbeat interval (ms), replay callback, and host channel id.
 ..data SseChannel
   .path Str
-  .heartbeatMs Num
+  .heartbeatMs (Maybe Num)
   .replay (Maybe ((Maybe Str) -- (Array LiveEvent)))
   .channelId ChannelId
 ;
@@ -41,8 +37,7 @@
   if
 ;
 
-'' The id is born here. The heartbeat is 15 seconds. Nothing is replayed yet.
-.def opened ( Str -- SseChannel ) 15000 Nothing newChannelId SseChannel ;
+.def opened ( Str -- SseChannel ) 15000 Just Nothing newChannelId SseChannel ;
 
 '' The path is required. /live belongs to the WebSocket channel.
 ..def sseChannel ( Str -- SseChannel )
@@ -52,8 +47,13 @@
   if
 ;
 
-'' How often a comment heartbeat is written, in milliseconds. Zero and below write none.
-..def withHeartbeat ( SseChannel Num -- SseChannel ) >>heartbeatMs ;
+'' Sets the comment heartbeat interval in milliseconds (<= 0 disables heartbeat).
+..def withHeartbeat ( SseChannel Num -- SseChannel )
+  dup 0 gt [ Just ] [ drop Nothing ] if >>heartbeatMs
+;
+
+'' Disables comment heartbeats on this SSE channel.
+..def withoutHeartbeat ( SseChannel -- SseChannel ) Nothing >>heartbeatMs ;
 
 '' What a browser missed, from the last id it saw. Nothing means it saw nothing.
 ..def withReplay ( SseChannel ( ( Maybe Str ) -- ( Array LiveEvent ) ) -- SseChannel )
@@ -119,9 +119,12 @@
 ..def sseResponse ( SseChannel ( Maybe Str ) -- Response )
   over [ heartbeatMs>> ] [ channelId>> ] bi
   [ replayLines ] dip2
-  rot
-  [ 200 streamHeaders <> ] dip3
-  StreamBody StreamResponse
+  rot StreamBody
+  { .body
+    200 .status
+    streamHeaders .headers
+    <> .cookies
+  } Response
 ;
 
 .example "openReply" < "200" > "/updates" sseChannel Nothing sseResponse statusOf show ;
@@ -130,7 +133,6 @@
   "/updates" sseChannel Nothing sseResponse "content-type" responseHeader
 ;
 
-'' The id the browser last saw. A blank header is the same as none.
 .def present ( ( Maybe Str ) -- ( Maybe Str ) ) [ "" notEqual ] filter ;
 
 '' Reads the Last-Event-ID header from a Request, returning Nothing when absent or blank.
@@ -142,17 +144,15 @@
 
 .example "absentId" < Nothing > "GET" "/" emptyMap "" requestOf lastEventId ;
 
-'' The id the browser sent, then this channel stays open at its heartbeat.
-.def channelAnswer ( ( Context s ) SseChannel -- ( Task ActionResult ) )
-  [ request>> lastEventId ] dip swap sseResponse Respond of
+.def channelAnswer ( ( Context s ) SseChannel -- ( Task Response ) )
+  [ request>> lastEventId ] dip swap sseResponse of
 ;
 
-'' GET route for this SSE channel.
+'' GET endpoint route for this SSE channel.
 ..def sseRoute ( SseChannel -- ( Route s ) )
-  dup path>> swap [ channelAnswer ] cons "GET" swap methodHandler endpoint
+  dup path>> swap [ channelAnswer ] cons getEndpoint
 ;
 
-'' Post an event to whoever is listening now.
 .def posted ( SseChannel LiveEvent -- Unit )
   swap channelId>> swap formatSseEvent publishEvent unit
 ;
@@ -167,10 +167,8 @@
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
-'' Each line of data is its own data field.
 .test "severalLines" < "data: a\ndata: b\n\n" > "a\nb" liveEvent formatSseEvent ;
 
-'' An empty data is one blank data field.
 .test "emptyData" < "data: \n\n" > "" liveEvent formatSseEvent ;
 
 .test "blankId" < Nothing >
@@ -185,9 +183,8 @@
   "/updates" sseChannel Nothing sseResponse "x-accel-buffering" responseHeader
 ;
 
-.test "openBody" < "" > "/quiet" sseChannel 0 withHeartbeat Nothing sseResponse bodyOf ;
+.test "openBody" < Nothing > "/quiet" sseChannel withoutHeartbeat Nothing sseResponse bodyOf ;
 
-'' /live belongs to the WebSocket channel.
 .test "liveTaken" < "sseChannel: /live belongs to the WebSocket channel. Pass another path." >
   [ "/live" sseChannel drop "" ] [ message ] catch
 ;

@@ -1,12 +1,12 @@
 '' Static pages, written as the HTML documents prerender already rendered.
 '' Skipped addresses stay live.
 
-.use "@plylang/prelude" concat equal map fold ;
+.use "@plylang/prelude" concat equal map chain fold ;
 .use "@plylang/maybe" fromMaybe ;
 .use "@plylang/strings" stripPrefix stripSuffix ;
 .use "@plylang/map" Entry toEntries ;
 .use "@plylang/effect" Effect perform ;
-.use "@plylang/task" Task ;
+.use "@plylang/task" Task fromEffect ;
 .use "Route/App" App ;
 .use "Static/Manifest" PrerenderResult prerender ;
 .use "Static/Store" writeUtf8 ;
@@ -15,7 +15,6 @@
   swap dup "/" stripSuffix swap fromMaybe "/" concat swap concat
 ;
 
-'' The root is index.html. Any other address is a directory of that name.
 .def pageFile ( Str -- Str )
   dup "/" equal
   [ drop "index.html" ]
@@ -23,23 +22,19 @@
   if
 ;
 
-'' Writes one (path, html) entry into the target directory.
 .def storeEntry ( ( Entry Str Str ) Str -- ( Effect Unit ) )
-  swap Entry>> [ pageFile pagePath ] dip
-  [ writeUtf8 ] cons cons Effect
+  swap Entry>> [ pageFile pagePath ] dip writeUtf8
 ;
 
-.def writes ( ( Array ( Effect Unit ) ) -- ( Effect Unit ) )
-  [ unit [ nip perform ] fold ] cons Effect
-;
-
-.def filesOf ( PrerenderResult Str -- ( Effect Unit ) )
-  [ pages>> toEntries ] dip
-  [ storeEntry ] cons map writes
+.def writeAllPages ( PrerenderResult Str -- ( Task PrerenderResult ) )
+  over pages>> toEntries
+  swap [ storeEntry ] cons map
+  [ unit [ nip perform ] fold ] cons Effect fromEffect
+  swap [ nip ] cons map
 ;
 
 '' Renders every static page once via prerender and writes all 200 HTML documents under dir.
-..def savePages ( ( App s ) Str -- ( Task ( Effect Unit ) ) )
+..def savePages ( ( App s ) Str -- ( Task PrerenderResult ) )
   [ prerender ] dip
-  [ filesOf ] cons map
+  [ writeAllPages ] cons chain
 ;

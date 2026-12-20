@@ -11,7 +11,7 @@
 .use "Live/Channel" LiveBroker broadcastRaw ;
 .use "Http/Context" Context ;
 .use "Http/Response" Response text noContent withStatus withHeader ;
-.use "Route" Route endpoint methodHandler ActionResult Respond ;
+.use "Route" Route getEndpoint ;
 
 .def wantedText ( ( Maybe Str ) -- Bool )
   Just -> Just>> toLower "websocket" equal,
@@ -24,21 +24,20 @@
   "upgrade required" text 426 withStatus "upgrade" "websocket" withHeader
 ;
 
-'' The host reads this and keeps the socket. It is not written to the client.
 .def socketClaim ( -- Response )
   noContent "kit-socket" "1" withHeader "upgrade" "websocket" withHeader
 ;
 
-.def liveAnswer ( ( Context s ) -- ( Task ActionResult ) )
+.def liveAnswer ( ( Context s ) -- ( Task Response ) )
   socketWanted
   [ socketClaim ]
   [ upgradeRequired ]
   if
-  Respond of
+  of
 ;
 
 '' GET /live. Without Upgrade: websocket the status is 426.
-..def liveRoute ( -- ( Route s ) ) livePath "GET" [ liveAnswer ] methodHandler endpoint ;
+..def liveRoute ( -- ( Route s ) ) livePath [ liveAnswer ] getEndpoint ;
 
 .def sent ( LiveBroker Str -- ( Effect Unit ) ) [ broadcastRaw ] cons cons Effect ;
 
@@ -55,19 +54,14 @@
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
-'' http becomes ws and the path is /live.
 .test "pageSocket" < "ws://127.0.0.1:9/live" > "http://127.0.0.1:9/notes/hello?x=1" liveUrl ;
 
-'' https becomes wss.
 .test "secureSocket" < "wss://kit.example/live" > "https://kit.example/a" liveUrl ;
 
-'' A page without http or https is the default address.
 .test "bareSocket" < "/live" > "notes" liveUrl ;
 
-'' An event keeps data and leaves out the optional fields.
 .test "onlyData" < "{\"data\":\"hi\"}" > "hi" liveEvent eventToJson ;
 
-'' event, id, and retry stay when they are set.
 .test "fullEvent" < "{\"data\":\"hi\",\"event\":\"price\",\"id\":\"7\",\"retry\":1000}" >
   "hi" liveEvent "price" withEventType "7" withEventId 1000 withRetry eventToJson
 ;

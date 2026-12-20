@@ -1,40 +1,246 @@
-'' Form, query-string, and route parameter extraction helpers.
+'' Honest form, query-string, and route parameter extraction plus applicative FormDecoder.
+'' Never collapses absent fields to "" sentinels; use Maybe extractors or composable FormDecoder.
 
-.use "@plylang/prelude" equal not ;
-.use "@plylang/maybe" fromMaybe ;
+.use "@plylang/prelude"
+  Functor Apply Applicative Alt Show Setoid equal not map ap of alt chain filter lift2 lift3
+  concat
+;
+.use "@plylang/maybe" Maybe Just Nothing isJust fromMaybe ;
+.use "@plylang/either" Either Left Right ;
+.use "@plylang/either/Validation" Validation Invalid Valid invalid1 toEither lift4 ;
+.use "@plylang/arrays" head ;
 .use "@plylang/map" Map emptyMap insert lookup ;
 .use "@plylang/strings" trim ;
-.use "Http/Request" Request requestOf queryOf ;
-.use "Http/Context" Context paramOr ;
+.use "Http/Request" Request requestOf queryOf parseFormUrlEncoded ;
+.use "Http/Context" Context param ;
 
-'' Map of decoded URL-encoded form fields (first value per key).
-..alias FormMap = (Map Str Str) ;
+'' Multi-value map of decoded URL-encoded form fields.
+..alias FormMap = (Map Str (Array Str)) ;
 
-'' Looks up a form field by name, returning "" when absent.
-..def firstField ( FormMap Str -- Str ) lookup "" fromMaybe ;
+'' Validation error associated with a specific form field name.
+..data FieldError .field Str .message Str ;
 
-.example "firstFieldPresent" < "ada" > emptyMap "user" "ada" insert "user" firstField ;
+.impl Setoid FieldError
+  .equal [
+    dup2 [ field>> ] bia equal
+    [ [ message>> ] bia equal ]
+    [ drop2 false ]
+    if
+  ]
+;
 
-.example "firstFieldMissing" < "" > emptyMap "user" firstField ;
+.impl Show FieldError
+  .show [ [ field>> ] [ message>> ] bi [ ": " concat ] dip concat ]
+;
 
-'' Looks up a form field and trims leading and trailing whitespace.
-..def trimmedField ( FormMap Str -- Str ) firstField trim ;
+'' Composable applicative form decoder accumulating all FieldErrors left-to-right.
+..newtype FormDecoder a = (FormMap -- (Validation (Array FieldError) a)) ;
 
-.example "trimmedFieldTrims" < "ada" > emptyMap "user" "  ada \n" insert "user" trimmedField ;
+' --------------------------------------------------------------------------------------------------
+' Honest Maybe field extractors
+'' Returns all submitted values for a form field (empty array when absent).
+..def fields ( FormMap Str -- ( Array Str ) ) lookup <> fromMaybe ;
 
-'' Returns true when a form field is present and non-empty.
-..def hasField ( FormMap Str -- Bool ) firstField "" equal not ;
+'' Returns the first submitted value for a form field as Maybe Str.
+..def field ( FormMap Str -- ( Maybe Str ) ) lookup [ head ] chain ;
 
-.example "hasFieldCheck" < true > emptyMap "agree" "1" insert "agree" hasField ;
+.example "fieldPresent" < "ada" Just >
+  "user=ada" parseFormUrlEncoded "user" field
+;
 
-.example "hasFieldEmpty" < false > emptyMap "agree" "" insert "agree" hasField ;
+.example "fieldMissing" < Nothing > emptyMap "user" field ;
 
-'' Looks up a URL query parameter on a Request, returning "" when absent.
-..def queryField ( Request Str -- Str ) [ queryOf ] dip lookup "" fromMaybe ;
+'' Looks up a form field and trims leading and trailing whitespace, preserving Maybe.
+..def trimmedField ( FormMap Str -- ( Maybe Str ) ) field [ trim ] map ;
 
-.example "queryFieldReads" < "ja" >
+.example "trimmedFieldTrims" < "ada" Just >
+  "user=++ada+%0A" parseFormUrlEncoded "user" trimmedField
+;
+
+'' Looks up a form field, trims whitespace, and returns Nothing when absent or empty.
+..def nonEmptyField ( FormMap Str -- ( Maybe Str ) )
+  trimmedField [ "" equal not ] filter
+;
+
+.example "nonEmptyFieldBlank" < Nothing > "user=+++" parseFormUrlEncoded "user" nonEmptyField ;
+
+'' Returns true when a form field is present and non-empty after trimming.
+..def hasField ( FormMap Str -- Bool ) nonEmptyField isJust ;
+
+.example "hasFieldCheck" < true > "agree=1" parseFormUrlEncoded "agree" hasField ;
+
+.example "hasFieldEmpty" < false > "agree=" parseFormUrlEncoded "agree" hasField ;
+
+'' Looks up the first value of a URL query parameter on a Request.
+..def queryField ( Request Str -- ( Maybe Str ) ) [ queryOf ] dip field ;
+
+.example "queryFieldReads" < "ja" Just >
   "GET" "https://kit.local/?lang=ja" emptyMap "" requestOf "lang" queryField
 ;
 
-'' Looks up a matched route path parameter on a Context, returning "" when absent.
-..def paramAt ( ( Context s ) Str -- Str ) "" paramOr ;
+'' Looks up a matched route path parameter on a Context.
+..def paramField ( ( Context s ) Str -- ( Maybe Str ) ) param ;
+
+' --------------------------------------------------------------------------------------------------
+' Composable FormDecoder
+'' Runs a FormDecoder on a FormMap, returning Validation (Array FieldError) a.
+..def decodeFormValidation ( FormMap ( FormDecoder a ) -- ( Validation ( Array FieldError ) a ) )
+  FormDecoder>> call
+;
+
+'' Runs a FormDecoder on a FormMap, returning Either (Array FieldError) a.
+..def decodeForm ( FormMap ( FormDecoder a ) -- ( Either ( Array FieldError ) a ) )
+  decodeFormValidation toEither
+;
+
+.def mapFormDecode ( FormMap ( FormDecoder a ) ( a -- b ) -- ( Validation ( Array FieldError ) b ) )
+  [ decodeFormValidation ] dip map
+;
+
+.impl Functor FormDecoder
+  .map [ [ mapFormDecode ] cons cons FormDecoder ]
+;
+
+.def apFormDecode ( FormMap ( FormDecoder a ) ( FormDecoder ( a -- b ) ) -- ( Validation ( Array FieldError ) b ) )
+  [ over ] dip decodeFormValidation [ decodeFormValidation ] dip ap
+;
+
+.impl Apply FormDecoder
+  .ap [ [ apFormDecode ] cons cons FormDecoder ]
+;
+
+.def succeedFormDecode ( FormMap a -- ( Validation ( Array FieldError ) a ) ) nip Valid ;
+
+.impl Applicative FormDecoder
+  .of [ [ succeedFormDecode ] cons FormDecoder ]
+;
+
+.def altFormDecode ( FormMap ( FormDecoder a ) ( FormDecoder a ) -- ( Validation ( Array FieldError ) a ) )
+  [ over ] dip decodeFormValidation [ decodeFormValidation ] dip alt
+;
+
+.impl Alt FormDecoder
+  .alt [ [ altFormDecode ] cons cons FormDecoder ]
+;
+
+'' Always succeeds with the given value.
+..def fSucceed ( a -- ( FormDecoder a ) ) of ;
+
+'' Always fails with a FieldError for the given field name and message.
+..def fFail ( Str Str -- ( FormDecoder a ) )
+  FieldError [ nip invalid1 ] cons FormDecoder
+;
+
+.def reqRawRun ( FormMap Str Str -- ( Validation ( Array FieldError ) Str ) )
+  [ dup2 field ] dip swap
+  [ Just ->
+      Just>> dup "" equal
+      [ drop FieldError nip invalid1 ]
+      [ [ drop2 drop ] dip Valid ]
+      if,
+    Nothing -> drop FieldError nip invalid1 ] call
+;
+
+'' Decodes a required non-empty form field (without trimming, e.g. for passwords).
+..def reqField ( Str Str -- ( FormDecoder Str ) ) [ reqRawRun ] cons cons FormDecoder ;
+
+.def reqTrimRun ( FormMap Str Str -- ( Validation ( Array FieldError ) Str ) )
+  [ dup2 nonEmptyField ] dip swap
+  [ Just -> [ drop2 drop ] dip Just>> Valid,
+    Nothing -> drop FieldError nip invalid1 ] call
+;
+
+'' Decodes a required form field, trimming whitespace and failing with (field, message) when blank.
+..def reqTrimmed ( Str Str -- ( FormDecoder Str ) ) [ reqTrimRun ] cons cons FormDecoder ;
+
+'' Decodes an optional raw form field (absent yields Valid Nothing).
+..def optField ( Str -- ( FormDecoder ( Maybe Str ) ) ) [ field Valid ] cons FormDecoder ;
+
+'' Decodes an optional trimmed form field (absent or blank yields Valid Nothing).
+..def optTrimmed ( Str -- ( FormDecoder ( Maybe Str ) ) ) [ nonEmptyField Valid ] cons FormDecoder ;
+
+'' Decodes all values of a multi-value form field (checkboxes / multi-selects).
+..def allValues ( Str -- ( FormDecoder ( Array Str ) ) ) [ fields Valid ] cons FormDecoder ;
+
+.def checkResult ( Str Str ( a -- Bool ) ( Validation ( Array FieldError ) a ) -- ( Validation ( Array FieldError ) a ) )
+  _ _ _ Valid ->
+    Valid>> tuck swap call
+    [ [ drop2 ] dip Valid ]
+    [ drop FieldError invalid1 ]
+    if,
+  _ _ _ Invalid -> [ drop2 drop ] dip
+;
+
+.def stepCheck ( FormMap ( FormDecoder a ) Str Str ( a -- Bool ) -- ( Validation ( Array FieldError ) a ) )
+  [ decodeFormValidation ] dip3
+  [ rot ] dip swap
+  checkResult
+;
+
+'' Refines a FormDecoder with a predicate, producing a FieldError (field, message) when false.
+..def fCheck ( ( FormDecoder a ) Str Str ( a -- Bool ) -- ( FormDecoder a ) )
+  [ stepCheck ] cons cons cons cons FormDecoder
+;
+
+.def validateResult ( Str ( a -- ( Either Str b ) ) ( Validation ( Array FieldError ) a ) -- ( Validation ( Array FieldError ) b ) )
+  _ _ Valid ->
+    Valid>> swap call
+    [ Right -> nip Right>> Valid,
+      Left -> Left>> FieldError invalid1 ] call,
+  _ _ Invalid -> [ drop2 ] dip Invalid>> Invalid
+;
+
+.def stepValidate ( FormMap ( FormDecoder a ) Str ( a -- ( Either Str b ) ) -- ( Validation ( Array FieldError ) b ) )
+  [ decodeFormValidation ] dip2
+  rot validateResult
+;
+
+'' Validates/parses a decoded field value via (a -- Either Str b), attaching field name on Left.
+..def fValidate ( ( FormDecoder a ) Str ( a -- ( Either Str b ) ) -- ( FormDecoder b ) )
+  [ stepValidate ] cons cons cons FormDecoder
+;
+
+.def stepFormAndThen ( FormMap ( FormDecoder a ) ( a -- ( FormDecoder b ) ) -- ( Validation ( Array FieldError ) b ) )
+  [ over swap decodeFormValidation ] dip swap
+  [ Valid -> Valid>> swap call decodeFormValidation,
+    Invalid -> nip nip Invalid>> Invalid ] call
+;
+
+'' Dependent form decoding. Short-circuits if the first decoder fails.
+..def fAndThen ( ( FormDecoder a ) ( a -- ( FormDecoder b ) ) -- ( FormDecoder b ) )
+  [ stepFormAndThen ] cons cons FormDecoder
+;
+
+'' Returns the message of the first FieldError, if any.
+..def firstFieldError ( ( Array FieldError ) -- ( Maybe Str ) ) head [ message>> ] map ;
+
+'' Returns the first error message targeting a specific field name.
+..def fieldErrorFor ( ( Array FieldError ) Str -- ( Maybe Str ) )
+  [ swap field>> equal ] cons filter firstFieldError
+;
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+.data SampleLogin .user Str .pass Str ;
+
+.def loginDecoder ( -- ( FormDecoder SampleLogin ) )
+  "user" "Enter user" reqTrimmed
+  "pass" "Enter password" reqField
+  [ SampleLogin ] lift2
+;
+
+.test "formDecodeValid" < "ada" "secret" SampleLogin Right >
+  "user=+ada+&pass=secret" parseFormUrlEncoded loginDecoder decodeForm
+;
+
+.test "formDecodeAccumulatesAllFieldErrors" < < "user" "Enter user" FieldError "pass" "Enter password" FieldError > Left >
+  "user=++&pass=" parseFormUrlEncoded loginDecoder decodeForm
+;
+
+.test "formDecodeMultiValues" < < "a" "b" > Right >
+  "tag=a&tag=b" parseFormUrlEncoded "tag" allValues decodeForm
+;
+
+.test "fieldErrorLookup" < "Enter password" Just >
+  < "user" "Enter user" FieldError "pass" "Enter password" FieldError > "pass" fieldErrorFor
+;

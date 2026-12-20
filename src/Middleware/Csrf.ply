@@ -1,47 +1,70 @@
 '' CSRF double-submit protection. Cookie: kit-csrf. Form field: _csrf. Header: kit-csrf.
 
-.use "@plylang/prelude" concat equal notEqual map of chain elem ;
+.use "@plylang/prelude" concat equal notEqual alt map of chain elem ;
 .use "@plylang/maybe" Maybe Just Nothing isJust fromMaybe ;
 .use "@plylang/either" Either Left Right ;
 .use "@plylang/arrays" head ;
 .use "@plylang/strings" contains split stripPrefix stripSuffix toLower ;
 .use "@plylang/map" Map emptyMap insert lookup ;
+.use "@plylang/effect" perform ;
 .use "@plylang/task" Task ;
 .use "@plylang/dom" Html render ;
 .use "@plylang/dom/Html" input ;
 .use "@plylang/dom/Attr" typeHidden name valueAttr ;
 .use "Http/Crypto" randomBytesBase64Url timingEqual ;
 .use "Http/Context" Context ;
-.use "Http/Request" Request requestCookies requestHeader readForm requestOf ;
+.use "Http/Request"
+  Request HttpMethod HttpGet HttpHead HttpOptions requestCookies requestHeader readForm requestOf
+  isHttpsRequest
+;
+.use "Http/Form" FormMap field ;
 .use "Http/Response" Response errorResponse withCookie ;
 .use "Http/Cookie" Cookie cookie allowJsCookie allowHttpCookie ;
 .use "Middleware" Middleware ;
 
-'' Configuration for CSRF protection: optional trusted origin, origin check flag, and Secure cookie flag.
-..data CsrfConfig .origin (Maybe Str) .checkOrigin Bool .secure Bool ;
+'' Origin verification policy for unsafe requests under CSRF protection.
+..data OriginPolicy
+  | CheckSameOrigin
+  | CheckTrustedOrigin Str
+  | SkipOriginCheck
+;
+
+'' Configuration for CSRF protection: origin verification policy and Secure cookie flag.
+..data CsrfConfig .originPolicy OriginPolicy .secure Bool ;
+
+.data TokenSource | CarriedToken Str | MintedToken Str ;
+
+.def tokenValue ( TokenSource -- Str )
+  CarriedToken -> CarriedToken>>,
+  MintedToken -> MintedToken>>
+;
+
+.def isMinted ( TokenSource -- Bool )
+  MintedToken -> drop true,
+  CarriedToken -> drop false
+;
 
 .data Proof s
   .context (Context s)
-  .token Str
-  .minted Bool
+  .source TokenSource
   .rule CsrfConfig
 ;
 
 .data Held s .next ((Context s) -- (Task Response)) .proof (Proof s) ;
 
 '' Default CsrfConfig: checks Origin against request origin and requires a Secure cookie.
-..def defaultCsrf ( -- CsrfConfig ) Nothing true true CsrfConfig ;
+..def defaultCsrf ( -- CsrfConfig ) CheckSameOrigin true CsrfConfig ;
 
 '' Compare Origin with this site, not with the request's own origin.
-..def withTrustedOrigin ( CsrfConfig Str -- CsrfConfig ) Just >>origin ;
+..def withTrustedOrigin ( CsrfConfig Str -- CsrfConfig ) CheckTrustedOrigin >>originPolicy ;
 
 '' A foreign Origin is allowed.
-..def skipOriginCheck ( CsrfConfig -- CsrfConfig ) false >>checkOrigin ;
+..def skipOriginCheck ( CsrfConfig -- CsrfConfig ) SkipOriginCheck >>originPolicy ;
 
 '' The cookie may travel over plain HTTP.
 ..def allowInsecureCookie ( CsrfConfig -- CsrfConfig ) false >>secure ;
 
-.def freshToken ( -- Str ) 32 randomBytesBase64Url ;
+.def freshToken ( -- Str ) 32 randomBytesBase64Url perform ;
 
 .def issue ( Request Str -- Request ) Just >>csrfToken ;
 
@@ -58,72 +81,78 @@
 
 .def stripPort ( Str Str -- Str ) over swap stripSuffix swap fromMaybe ;
 
-.def joinOrigin ( Str Str Str -- Str )
+.def joinOrigin ( Str Str Str -- ( Maybe Str ) )
   [ authorityHead ] dip stripPort
   dup "" equal
-  [ drop2 "" ]
-  [ concat ]
+  [ drop2 Nothing ]
+  [ concat Just ]
   if
 ;
 
-.def originOf ( Str -- Str )
+.def normalizeOrigin ( Str -- ( Maybe Str ) )
   dup "http://" stripPrefix
   [ Just -> nip "http://" swap Just>> ":80" joinOrigin,
     Nothing ->
       drop "https://" stripPrefix
       [ Just -> "https://" swap Just>> ":443" joinOrigin,
-        Nothing -> drop "" ] call ] call
+        Nothing -> drop Nothing ] call ] call
 ;
 
 .def carried ( Request -- ( Maybe Str ) ) requestCookies "kit-csrf" lookup ;
 
-'' The token just issued, or the one the browser brought. Empty until CSRF middleware has seen the request.
+'' The token just issued, or the one the browser brought. Nothing until CSRF middleware has seen the request.
 ..def csrfToken ( Request -- ( Maybe Str ) )
-  dup issuedOf dup isJust
-  [ nip ]
-  [ drop carried ]
-  if
+  [ issuedOf ] [ carried ] bi alt
 ;
 
-.example "brought" < "abc" >
+.example "brought" < "abc" Just >
   "GET" "/" emptyMap "cookie" "kit-csrf=abc" insert "" requestOf
-  csrfToken "" fromMaybe
+  csrfToken
 ;
 
-'' The hidden _csrf input field. Value is empty until CSRF middleware has issued a token.
-..def csrfField ( Request -- ( Html Unit ) )
-  csrfToken "" fromMaybe
-  input typeHidden "_csrf" name
-  swap valueAttr
+'' Hidden _csrf input field when a CSRF token is present, or Nothing if CSRF middleware did not run.
+..def csrfField ( Request -- ( Maybe ( Html Unit ) ) )
+  csrfToken
+  [ input typeHidden "_csrf" name swap valueAttr ] map
 ;
 
-.example "hidden" < true >
-  "GET" "/" emptyMap "" requestOf csrfField render "name=\"_csrf\"" contains
+.example "hiddenAbsent" < Nothing >
+  "GET" "/" emptyMap "" requestOf csrfField [ render ] map
 ;
 
-.def safeMethod ( Str -- Bool ) < "GET" "HEAD" "OPTIONS" > swap elem ;
+.example "hiddenPresent" < true >
+  "GET" "/" emptyMap "cookie" "kit-csrf=tok" insert "" requestOf
+  csrfField [ render "value=\"tok\"" contains ] map false fromMaybe
+;
+
+.def safeMethod ( HttpMethod -- Bool ) < HttpGet HttpHead HttpOptions > swap elem ;
 
 .def tokenCookie ( Str Bool -- Cookie )
   [ "kit-csrf" swap cookie allowJsCookie ] dip
   [ ] [ allowHttpCookie ] if
 ;
 
-.def hostOrigin ( ( Context s ) -- Str )
-  headers>> "host" lookup
-  [ Just -> Just>> "http://" swap concat,
-    Nothing -> drop "" ] call
-;
-
-.def siteOrigin ( ( Context s ) -- Str )
-  dup url>> originOf dup "" equal
-  [ drop hostOrigin ]
-  [ nip ]
+.def schemePrefix ( ( Context s ) -- Str )
+  request>> isHttpsRequest
+  [ "https://" ]
+  [ "http://" ]
   if
 ;
 
+.def hostOrigin ( ( Context s ) -- ( Maybe Str ) )
+  dup schemePrefix
+  swap headers>> "host" lookup
+  [ Just -> Just>> concat normalizeOrigin,
+    Nothing -> drop2 Nothing ] call
+;
+
+.def siteOrigin ( ( Context s ) -- ( Maybe Str ) )
+  [ url>> normalizeOrigin ] [ hostOrigin ] bi alt
+;
+
 .def provedFrom ( ( Context s ) CsrfConfig ( Maybe Str ) -- ( Proof s ) )
-  _ _ Just -> Just>> swap false swap Proof,
-  _ _ Nothing -> drop freshToken swap true swap Proof
+  _ _ Just -> Just>> CarriedToken swap Proof,
+  _ _ Nothing -> drop freshToken MintedToken swap Proof
 ;
 
 .def proved ( ( Context s ) CsrfConfig -- ( Proof s ) )
@@ -135,12 +164,12 @@
 ;
 
 .def stamped ( ( Proof s ) -- ( Proof s ) )
-  dup [ context>> request>> ] [ token>> ] bi issue written
+  dup [ context>> request>> ] [ source>> tokenValue ] bi issue written
 ;
 
 .def remembered ( Response ( Proof s ) -- Response )
-  dup minted>>
-  [ [ token>> ] [ rule>> secure>> ] bi tokenCookie withCookie ]
+  dup source>> isMinted
+  [ [ source>> tokenValue ] [ rule>> secure>> ] bi tokenCookie withCookie ]
   [ drop ]
   if
 ;
@@ -150,7 +179,7 @@
 ;
 
 .def noToken ( ( Proof s ) -- Response )
-  [ token>> ] [ rule>> secure>> ] bi tokenCookie
+  [ source>> tokenValue ] [ rule>> secure>> ] bi tokenCookie
   403 "no csrf token: the page was opened too long ago" errorResponse
   swap withCookie
 ;
@@ -161,41 +190,41 @@
 
 .def mismatch ( -- Response ) 403 "the csrf token did not match" errorResponse ;
 
-.def allowedOrigin ( ( Proof s ) -- Str )
-  [ rule>> origin>> ] [ context>> siteOrigin ] bi fromMaybe
+.def originsDiffer ( ( Maybe Str ) ( Maybe Str ) -- Bool )
+  Just Just -> [ Just>> ] bia notEqual,
+  Nothing _ -> drop2 false,
+  Just Nothing -> drop2 true
 ;
 
-.def cameFrom ( ( Maybe Str ) Str -- Bool )
-  Just _ -> [ Just>> ] dip notEqual,
-  Nothing _ -> drop2 false
+.def incomingOrigin ( ( Proof s ) -- ( Maybe Str ) )
+  context>> request>> "origin" requestHeader [ normalizeOrigin ] chain
 ;
 
-.def foreignOrigin ( ( Proof s ) -- Bool )
-  [ context>> request>> "origin" requestHeader ] [ allowedOrigin ] bi cameFrom
+.def expectedOrigin ( ( Proof s ) -- ( Maybe Str ) )
+  dup rule>> originPolicy>>
+  [ CheckSameOrigin -> drop context>> siteOrigin,
+    CheckTrustedOrigin -> nip CheckTrustedOrigin>> normalizeOrigin,
+    SkipOriginCheck -> drop2 Nothing ] call
 ;
 
 .def otherSite ( ( Proof s ) -- Bool )
-  dup rule>> checkOrigin>>
-  [ foreignOrigin ]
-  [ drop false ]
-  if
+  dup rule>> originPolicy>>
+  [ SkipOriginCheck -> drop2 false,
+    _ -> drop [ incomingOrigin ] [ expectedOrigin ] bi originsDiffer ] call
 ;
 
-.def formType ( Str -- Bool )
-  dup "form-urlencoded" contains
-  [ drop true ]
-  [ "multipart/form-data" contains ]
-  if
-;
+.def isUrlEncodedForm ( Str -- Bool ) toLower "application/x-www-form-urlencoded" contains ;
 
-.def fieldToken ( ( Either Str ( Map Str Str ) ) -- ( Maybe Str ) )
-  Right -> Right>> "_csrf" lookup,
+.def fieldToken ( ( Either Str FormMap ) -- ( Maybe Str ) )
+  Right -> Right>> "_csrf" field,
   Left -> drop Nothing
 ;
 
 .def bodyToken ( ( Proof s ) -- ( Task ( Maybe Str ) ) )
   context>> request>>
-  dup "content-type" requestHeader "" fromMaybe formType
+  dup "content-type" requestHeader
+  [ Just -> Just>> isUrlEncodedForm,
+    Nothing -> drop false ] call
   [ readForm [ fieldToken ] map ]
   [ drop Nothing of ]
   if
@@ -220,7 +249,7 @@
 
 .def judged ( ( Maybe Str ) ( Held s ) -- ( Task Response ) )
   Just _ ->
-    [ Just>> ] dip dup proof>> token>> rot sameText judgedBool,
+    [ Just>> ] dip dup proof>> source>> tokenValue rot sameText judgedBool,
   Nothing _ -> drop2 mismatch of
 ;
 
@@ -236,7 +265,7 @@
 ;
 
 .def checkUnsafe ( ( ( Context s ) -- ( Task Response ) ) ( Proof s ) -- ( Task Response ) )
-  dup minted>>
+  dup source>> isMinted
   [ nip noToken of ]
   [ siteOrToken ]
   if
@@ -261,9 +290,8 @@
 
 ' --------------------------------------------------------------------------------------------------
 ' Checks
-'' A request CSRF middleware has not seen has no token.
-.test "absent" < "" > "GET" "/" emptyMap "" requestOf csrfToken "" fromMaybe ;
+.test "absent" < Nothing > "GET" "/" emptyMap "" requestOf csrfToken ;
 
-.test "hiddenValue" < true >
-  "GET" "/" emptyMap "" requestOf csrfField render "value=\"\"" contains
+.test "normalizeOriginDefaultPorts" < "https://example.com" Just >
+  "https://EXAMPLE.COM:443/path" normalizeOrigin
 ;

@@ -1,6 +1,6 @@
 # @plylang/kit
 
-Full-stack web framework for Ply: typed routes, pages, layouts, middleware, and live channels.
+Full-stack web framework for Ply: typed routes, pages, layouts, middleware, decoders, and live channels.
 Runtime-agnostic core barrel. Import platform adapters from their subpaths:
   @plylang/kit/Host/Node, @plylang/kit/Host/Worker, @plylang/kit/Client/Fetch,
   @plylang/kit/Static/Files, @plylang/kit/Static/Pages, @plylang/kit/Static/Store.
@@ -26,6 +26,7 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Middleware/Csp](#plylangkitmiddlewarecsp)
 - [Middleware/Csrf](#plylangkitmiddlewarecsrf)
 - [Route/App](#plylangkitrouteapp)
+- [Route/Dispatch](#plylangkitroutedispatch)
 - [Route/Flow](#plylangkitrouteflow)
 - [Route/LoadResult](#plylangkitrouteloadresult)
 - [Route/Pattern](#plylangkitroutepattern)
@@ -34,30 +35,33 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Static/Manifest](#plylangkitstaticmanifest)
 - [Static/Pages](#plylangkitstaticpages)
 - [Static/Store](#plylangkitstaticstore)
+- [Http/Json/Decode](#plylangkithttpjsondecode)
 
 ### Re-exports
 
-- [Http/Json](#plylangkithttpjson): `Json`, `jsonFromStr`, `strFromJson`, `emptyJson`, `strJson`, `numJson`, `boolJson`, `nullJson`, `arrayJson`, `arrayOfJson`, `entriesOfJson`, `atJson`, `strOfJson`, `numOfJson`, `boolOfJson`, `isNullJson`, `insertJson`, `putStr`, `putNum`, `putBool`, `strAt`, `maybeStrAt`, `numAt`, `boolAt`, `boolNumAt`
-- [Http/Cookie](#plylangkithttpcookie): `SameSite`, `SameSiteLax`, `SameSiteStrict`, `SameSiteNone`, `Cookie`, `cookie`, `withMaxAge`, `withCookiePath`, `allowJsCookie`, `allowHttpCookie`, `withSameSite`, `expireCookie`, `isHttps`, `clearCookie`, `signValue`, `verifyValue`, `signedCookie`, `verifySignedCookie`, `issueSignedCookie`, `readSignedCookie`, `serializeCookie`
-- [Http/Response](#plylangkithttpresponse): `Bytes`, `Response`, `body`, `bodyBytes`, `json`, `text`, `html`, `noContent`, `redirect`, `redirectTo`, `errorResponse`, `withStatus`, `withHeader`, `withCookie`, `vary`, `statusOf`, `responseHeader`, `bodyOf`
-- [Http/Request](#plylangkithttprequest): `Request`, `Bindings`, `bindingStr`, `hasBinding`, `methodOf`, `urlOf`, `pathOf`, `queryOf`, `requestHeaders`, `requestHeader`, `requestCookies`, `clientOf`, `bindingsOf`, `readText`, `readJson`, `readForm`
-- [Http/Form](#plylangkithttpform): `FormMap`, `firstField`, `trimmedField`, `hasField`, `queryField`, `paramAt`
-- [Http/Context](#plylangkithttpcontext): `Context`, `contextOf`, `param`, `paramOr`, `queryParam`, `queryOr`, `reqHeader`, `reqCookie`, `readBodyForm`, `readBodyJson`, `readBodyText`
+- [Http/Json](#plylangkithttpjson): `Json`, `jsonFromStr`, `strFromJson`, `emptyJson`, `strJson`, `numJson`, `boolJson`, `nullJson`, `arrayJson`, `arrayOfJson`, `maybeArrayOfJson`, `maybeObjOfJson`, `entriesOfJson`, `atJson`, `strOfJson`, `numOfJson`, `boolOfJson`, `isNullJson`, `insertJson`, `putStr`, `putNum`, `putBool`, `putNull`, `putArray`, `putMaybe`, `optStrAt`, `maybeStrAt`, `maybeNumAt`, `maybeBoolAt`, `maybeBoolNumAt`, `maybeArrayAt`, `maybeObjAt`, `strAt`, `numAt`, `boolAt`, `boolNumAt`
+- [Http/Json/Decode](#plylangkithttpjsondecode): `JsonDecoder`, `decodeJsonValidation`, `decodeJson`, `jSucceed`, `jFail`, `jRaw`, `jStr`, `jNonEmptyStr`, `jNum`, `jBool`, `jBoolNum`, `jField`, `jOptField`, `jArray`, `jAndThen`
+- [Http/Cookie](#plylangkithttpcookie): `SameSite`, `SameSiteLax`, `SameSiteStrict`, `SameSiteNone`, `Cookie`, `cookie`, `withMaxAge`, `withCookiePath`, `allowJsCookie`, `allowHttpCookie`, `withSameSite`, `expireCookie`, `isHttps`, `clearCookie`, `signValue`, `verifyValue`, `signedCookie`, `verifySignedCookie`, `issueSignedCookie`, `serializeCookie`, `Secret`, `secret`
+- [Http/Response](#plylangkithttpresponse): `Bytes`, `RedirectStatus`, `MovedPermanently`, `Found`, `SeeOther`, `TemporaryRedirect`, `PermanentRedirect`, `redirectStatusCode`, `ResponseBody`, `EmptyBody`, `TextBody`, `BinaryBody`, `RedirectBody`, `ErrorBody`, `StreamBody`, `Response`, `body`, `bodyBytes`, `json`, `text`, `html`, `noContent`, `notModified`, `redirect`, `redirectTo`, `errorResponse`, `created`, `badRequest`, `unauthorized`, `forbidden`, `notFound`, `unprocessable`, `serverError`, `withStatus`, `withHeader`, `withHeaders`, `withCookie`, `withCookies`, `vary`, `statusOf`, `responseHeader`, `bodyOf`
+- [Http/Request](#plylangkithttprequest): `Request`, `Bindings`, `HttpMethod`, `HttpGet`, `HttpPost`, `HttpPut`, `HttpPatch`, `HttpDelete`, `HttpHead`, `HttpOptions`, `HttpCustom`, `methodName`, `parseMethod`, `binding`, `hasBinding`, `requestOf`, `methodOf`, `urlOf`, `pathOf`, `isHttpsRequest`, `queryOf`, `requestHeaders`, `requestHeader`, `requestCookies`, `clientOf`, `bindingsOf`, `readText`, `readJson`, `readForm`
+- [Http/Form](#plylangkithttpform): `FormMap`, `FieldError`, `FormDecoder`, `fields`, `field`, `trimmedField`, `nonEmptyField`, `hasField`, `queryField`, `paramField`, `decodeFormValidation`, `decodeForm`, `fSucceed`, `fFail`, `reqField`, `reqTrimmed`, `optField`, `optTrimmed`, `allValues`, `fCheck`, `fValidate`, `fAndThen`, `firstFieldError`, `fieldErrorFor`
+- [Http/Context](#plylangkithttpcontext): `Context`, `contextOf`, `withState`, `mapState`, `param`, `paramOr`, `queryParam`, `queryParams`, `queryOr`, `reqHeader`, `reqCookie`, `readBodyForm`, `readBodyJson`, `readBodyText`
 - [Auth/Password](#plylangkitauthpassword): `PasswordHash`, `dummyHash`, `hashPassword`, `verifyPassword`
 - [Route/Pattern](#plylangkitroutepattern): `href`, `safeLocalPath`, `encodeUri`
 - [Route/LoadResult](#plylangkitrouteloadresult): `LoadResult`, `LoadOk`, `LoadRedirect`, `LoadError`, `statusResult`, `okResult`, `redirectStatusResult`, `redirectResult`, `errorResult`
-- [Route/Flow](#plylangkitrouteflow): `loadOk`, `loadRedirect`, `loadError`, `loadServerError`, `loadNotFound`, `loadForbidden`, `orHttpError`, `orServerError`, `requireFound`, `orNotFound`, `orFound`, `thenLoad`, `mapLoad`, `withLoaded`, `withLoadEither`, `withLoad`, `actOk`, `actReturn`, `actRedirect`, `actError`, `actServerError`, `actNotFound`, `actForbidden`, `actOrError`, `actOrServerError`, `actRequireFound`, `actOrNotFound`, `actOrFound`, `thenAct`, `mapAct`, `withAct`, `withActEither`, `withActOk`, `finishAct`
-- [Route](#plylangkitroute): `Route`, `Layout`, `PageView`, `LayoutView`, `ActionResult`, `Respond`, `Render`, `renderView`, `renderPage`, `renderResult`, `methodHandler`, `page`, `pageWith`, `pageFull`, `endpoint`, `onMethod`, `onGet`, `onPost`, `onPut`, `onPatch`, `onDelete`, `withHead`, `layout`, `layoutWith`, `staticRoute`, `paths`
+- [Route/Flow](#plylangkitrouteflow): `loadOk`, `loadStatus`, `loadRedirect`, `loadError`, `loadBadRequest`, `loadUnauthorized`, `loadServerError`, `loadNotFound`, `loadForbidden`, `loadOrRedirect`, `eitherToLoad`, `loadOrErrorWith`, `orHttpError`, `orServerError`, `requireFound`, `orNotFound`, `orFound`, `thenLoad`, `mapLoad`, `withLoaded`, `withLoadEither`, `withLoad`, `parLoad2`, `parLoad3`, `parLoad4`, `actOk`, `actReturn`, `actRespond`, `actRender`, `actRedirect`, `actError`, `actBadRequest`, `actUnauthorized`, `actServerError`, `actNotFound`, `actForbidden`, `actOrRedirect`, `loadToAction`, `actOrErrorWith`, `actOrRecover`, `actOrError`, `actOrServerError`, `actReadForm`, `actReadJson`, `actRequireFound`, `actOrNotFound`, `actOrFound`, `thenAct`, `mapAct`, `withAct`, `withActEither`, `withActOk`, `finishAct`
+- [Route](#plylangkitroute): `Route`, `Layout`, `PageView`, `LayoutView`, `ActionResult`, `Respond`, `Render`, `RenderMode`, `Dynamic`, `StaticPage`, `StaticPaths`, `renderView`, `renderPage`, `methodHandler`, `page`, `pageWith`, `pageFull`, `pageWithPost`, `endpoint`, `getEndpoint`, `postEndpoint`, `putEndpoint`, `patchEndpoint`, `deleteEndpoint`, `onEndpointMethod`, `onMethod`, `onGet`, `onPost`, `onPut`, `onPatch`, `onDelete`, `withHead`, `layout`, `layoutWith`, `withLayout`, `guardRoutes`, `staticRoute`, `paths`
 - [Route/App](#plylangkitrouteapp): `EarlyHandler`, `App`, `applicationWith`, `application`, `withMiddleware`, `withError`, `withAppHead`, `withEarlyHandlers`
-- [Middleware](#plylangkitmiddleware): `Middleware`, `before`, `after`, `around`, `shortCircuit`, `whenContext`, `forRoute`, `composeMiddleware`, `cors`, `trailingSlash`, `etag`
-- [Middleware/Csp](#plylangkitmiddlewarecsp): `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
-- [Middleware/Csrf](#plylangkitmiddlewarecsrf): `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfToken`, `csrfField`, `csrfWith`, `csrfMiddleware`
-- [Html/Document](#plylangkithtmldocument): `Head`, `FieldUpdate`, `Keep`, `Replace`, `HeadPatch`, `escapeText`, `renderDocument`, `defaultHead`, `applyHeadPatch`, `mergePatch`, `emptyPatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `headLinks`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
+- [Route/Dispatch](#plylangkitroutedispatch): `dispatch`
+- [Middleware](#plylangkitmiddleware): `Middleware`, `before`, `beforeTask`, `after`, `afterTask`, `around`, `shortCircuit`, `guardMiddleware`, `whenContext`, `forRoute`, `composeMiddleware`, `CorsConfig`, `defaultCors`, `corsWith`, `cors`, `trailingSlash`, `etag`
+- [Middleware/Csp](#plylangkitmiddlewarecsp): `CspMode`, `Enforce`, `ReportOnly`, `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
+- [Middleware/Csrf](#plylangkitmiddlewarecsrf): `OriginPolicy`, `CheckSameOrigin`, `CheckTrustedOrigin`, `SkipOriginCheck`, `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfToken`, `csrfField`, `csrfWith`, `csrfMiddleware`
+- [Html/Document](#plylangkithtmldocument): `TextDir`, `DirLtr`, `DirRtl`, `DirAuto`, `Head`, `FieldUpdate`, `Keep`, `Replace`, `ListUpdate`, `KeepList`, `ReplaceList`, `AppendList`, `HeadPatch`, `escapeText`, `renderDocument`, `defaultHead`, `applyHeadPatch`, `mergePatch`, `emptyPatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `appendMetas`, `appendMeta`, `headLinks`, `appendLinks`, `appendLink`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
 - [Html/Style](#plylangkithtmlstyle): `classed`, `classes`, `bindCssClass`
 - [Html/Island](#plylangkithtmlisland): `island`
 - [Html/Fragment](#plylangkithtmlfragment): `fragment`, `swapTarget`, `appendTo`, `prependTo`
 - [Live](#plylangkitlive): `LiveEvent`, `liveEvent`, `withEventType`, `withEventId`, `withRetry`, `liveRoute`, `broadcast`, `invalidateFragment`
-- [Live/Sse](#plylangkitlivesse): `SseChannel`, `sseChannel`, `withHeartbeat`, `withReplay`, `sseRoute`, `publishSse`, `sendInvalidate`
+- [Live/Sse](#plylangkitlivesse): `SseChannel`, `sseChannel`, `withHeartbeat`, `withoutHeartbeat`, `withReplay`, `sseRoute`, `publishSse`, `sendInvalidate`
 - [Static/Manifest](#plylangkitstaticmanifest): `StaticManifest`, `emptyManifest`, `withAssetPrefix`, `withPrerenderedPages`, `PrerenderResult`, `prerender`, `withPrerendered`
 - [Static/Feed](#plylangkitstaticfeed): `robotsTxt`, `robotsSitemap`, `sitemapXml`, `robots`, `robotsWith`, `sitemap`, `FeedItem`, `Feed`, `feedItem`, `feedItemId`, `feedItemPublished`, `feedItemSummary`, `feedItemAuthor`, `feedOf`, `feedDescription`, `feedLanguage`, `feedAt`, `feedXml`, `feedResponse`, `feed`
 
@@ -139,15 +143,27 @@ Middleware wraps the handler under it. The first middleware in a list is outermo
 
 Wraps a request handler, transforming its context and/or response.
 
+#### `.data CorsConfig .allowOrigin Str .allowMethods ( Array HttpMethod ) .allowHeaders ( Array Str ) .allowCredentials Bool ;`
+
+CORS middleware configuration.
+
 ### Words
 
 #### `.def before ( ( ( Context s ) -- ( Context s ) ) -- ( Middleware s ) ) ;`
 
 The handler sees the context this quotation returns.
 
+#### `.def beforeTask ( ( ( Context s ) -- ( Task ( Context s ) ) ) -- ( Middleware s ) ) ;`
+
+Runs an async context transformation before invoking the inner handler.
+
 #### `.def after ( ( Response -- Response ) -- ( Middleware s ) ) ;`
 
 The response passes through this quotation on the way out.
+
+#### `.def afterTask ( ( Response -- ( Task Response ) ) -- ( Middleware s ) ) ;`
+
+Runs an async response transformation after the inner handler completes.
 
 #### `.def around ( ( ( Context s ) -- ( Response -- Response ) ) -- ( Middleware s ) ) ;`
 
@@ -156,6 +172,10 @@ The context chooses how the response changes.
 #### `.def shortCircuit ( ( ( Context s ) -- ( Task Response ) ) -- ( Middleware s ) ) ;`
 
 The handler under this middleware does not run.
+
+#### `.def guardMiddleware ( ( ( Context s ) -- ( Task ( Maybe Response ) ) ) -- ( Middleware s ) ) ;`
+
+Runs an async guard before the handler. Just Response short-circuits; Nothing continues.
 
 #### `.def whenContext ( ( ( Context s ) -- Bool ) ( Middleware s ) -- ( Middleware s ) ) ;`
 
@@ -168,6 +188,14 @@ The middleware runs only for the route whose id is this string.
 #### `.def composeMiddleware ( ( Array ( Middleware s ) ) -- ( Middleware s ) ) ;`
 
 Composes an array of middleware into one; the first element is outermost.
+
+#### `.def defaultCors ( -- CorsConfig ) ;`
+
+Default CORS configuration: *, GET/POST/OPTIONS, content-type, credentials false.
+
+#### `.def corsWith ( CorsConfig -- ( Middleware s ) ) ;`
+
+Configurable CORS middleware handling OPTIONS preflight with 204.
 
 #### `.def cors ( -- ( Middleware s ) ) ;`
 
@@ -186,7 +214,7 @@ A request that brought a cookie gets Vary: cookie.
 
 ## @plylang/kit/Route
 
-A page renders HTML markup. An endpoint answers with a response. A layout wraps the pages under it.
+A page renders HTML markup. An endpoint answers with a Response. A layout wraps the pages under it.
 Every page and layout is typed: loaders pass domain values directly to view and head.
 
 ### Types
@@ -201,20 +229,24 @@ Wrapper quotation and document head patch returned by a layout.
 
 #### `.data ActionResult | Respond Response | Render ( LoadResult PageView ) ;`
 
-What a method handler returns. Respond goes out unchanged.
+What a page method handler returns. Respond goes out unchanged.
 Render draws a typed PageView inside the route's layouts.
+
+#### `.data RenderMode | Dynamic | StaticPage | StaticPaths ( -- ( Task ( Array ( Map Str Str ) ) ) ) ;`
+
+Static prerendering mode for a page route.
 
 #### `.data Layout s | Layout ( ( Context s ) -- ( Task ( LoadResult LayoutView ) ) ) ;`
 
 A typed layout loader that produces a LayoutView for wrapping nested routes.
 
-#### `.data PageRoute s .id Str .pattern Pattern .render ( ( Context s ) -- ( Task ( LoadResult PageView ) ) ) .handlers ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) .layouts ( Array ( Layout s ) ) .isStatic Bool .paths ( Maybe ( -- ( Task ( Array ( Map Str Str ) ) ) ) ) ;`
+#### `.data PageRoute s .id Str .pattern Pattern .render ( ( Context s ) -- ( Task ( LoadResult PageView ) ) ) .handlers ( Map HttpMethod ( ( Context s ) -- ( Task ActionResult ) ) ) .layouts ( Array ( Layout s ) ) .renderMode RenderMode ;`
 
-Definition of an HTML page route, including pattern, loader/renderer, method handlers, layouts, and static config.
+Definition of an HTML page route, including pattern, loader/renderer, method handlers, layouts, and render mode.
 
-#### `.data EndpointRoute s .id Str .pattern Pattern .handlers ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) .isStatic Bool ;`
+#### `.data EndpointRoute s .id Str .pattern Pattern .handlers ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) ) ;`
 
-Definition of an API/endpoint route handling specific HTTP methods.
+Definition of an API/endpoint route handling specific HTTP methods. Handlers always return Task Response.
 
 #### `.data Route s | Page ( PageRoute s ) | Endpoint ( EndpointRoute s ) ;`
 
@@ -230,17 +262,18 @@ Constructs a Render ActionResult from body HTML, a head patch, and an HTTP statu
 
 Constructs a 200 OK Render ActionResult from body HTML and a head patch.
 
-#### `.def renderResult ( ( LoadResult PageView ) -- ActionResult ) ;`
+#### `.def methodHandler ( HttpMethod ( ( Context s ) -- ( Task Response ) ) -- ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) ) ) ;`
 
-Wraps a LoadResult PageView as an ActionResult.
-
-#### `.def methodHandler ( Str ( ( Context s ) -- ( Task ActionResult ) ) -- ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) ) ;`
-
-Builds a single-entry method-handler map for an HTTP method name and handler.
+Builds a single-entry endpoint method-handler map for an HttpMethod and Response handler.
 
 #### `.def pageFull ( Str ( ( Context s ) -- ( Task ( LoadResult d ) ) ) ( ( Context s ) d -- ( Html Unit ) ) ( ( Context s ) d -- HeadPatch ) -- ( Route s ) ) ;`
 
 Creates a page route with a pattern, async loader, view renderer, and head patch builder.
+
+#### `.def pageWithPost ( Str ( ( Context s ) -- ( Task ( LoadResult d ) ) ) ( ( Context s ) -- ( Task ( Either Response ( LoadResult d ) ) ) ) ( ( Context s ) d -- ( Html Unit ) ) ( ( Context s ) d -- HeadPatch ) -- ( Route s ) ) ;`
+
+Creates a page route with GET loader and POST handler sharing the same (view, head).
+Left Response sends directly (e.g. PRG redirect); Right LoadResult renders with (view, head) and layouts.
 
 #### `.def pageWith ( Str ( ( Context s ) -- ( Task ( LoadResult d ) ) ) ( ( Context s ) d -- ( Html Unit ) ) -- ( Route s ) ) ;`
 
@@ -250,33 +283,57 @@ Creates a page route with a pattern, async loader, and view renderer (empty head
 
 Creates a page route from a pattern and synchronous view renderer.
 
-#### `.def endpoint ( Str ( Map Str ( ( Context s ) -- ( Task ActionResult ) ) ) -- ( Route s ) ) ;`
+#### `.def endpoint ( Str ( Map HttpMethod ( ( Context s ) -- ( Task Response ) ) ) -- ( Route s ) ) ;`
 
 Creates an endpoint route from a pattern and a map of HTTP method handlers.
 
-#### `.def onMethod ( ( Route s ) Str ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) ;`
+#### `.def getEndpoint ( Str ( ( Context s ) -- ( Task Response ) ) -- ( Route s ) ) ;`
 
-Registers or replaces an HTTP method handler on a page or endpoint route.
+Creates a GET endpoint route.
+
+#### `.def postEndpoint ( Str ( ( Context s ) -- ( Task Response ) ) -- ( Route s ) ) ;`
+
+Creates a POST endpoint route.
+
+#### `.def putEndpoint ( Str ( ( Context s ) -- ( Task Response ) ) -- ( Route s ) ) ;`
+
+Creates a PUT endpoint route.
+
+#### `.def patchEndpoint ( Str ( ( Context s ) -- ( Task Response ) ) -- ( Route s ) ) ;`
+
+Creates a PATCH endpoint route.
+
+#### `.def deleteEndpoint ( Str ( ( Context s ) -- ( Task Response ) ) -- ( Route s ) ) ;`
+
+Creates a DELETE endpoint route.
+
+#### `.def onEndpointMethod ( ( Route s ) HttpMethod ( ( Context s ) -- ( Task Response ) ) -- ( Route s ) ) ;`
+
+Registers or replaces an HTTP method handler on an endpoint route.
+
+#### `.def onMethod ( ( Route s ) HttpMethod ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) ;`
+
+Registers or replaces an HTTP method action handler on a page route.
 
 #### `.def onGet ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) ;`
 
-Registers a GET handler on a route.
+Registers a GET action handler on a page route.
 
 #### `.def onPost ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) ;`
 
-Registers a POST handler on a route.
+Registers a POST action handler on a page route.
 
 #### `.def onPut ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) ;`
 
-Registers a PUT handler on a route.
+Registers a PUT action handler on a page route.
 
 #### `.def onPatch ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) ;`
 
-Registers a PATCH handler on a route.
+Registers a PATCH action handler on a page route.
 
 #### `.def onDelete ( ( Route s ) ( ( Context s ) -- ( Task ActionResult ) ) -- ( Route s ) ) ;`
 
-Registers a DELETE handler on a route.
+Registers a DELETE action handler on a page route.
 
 #### `.def withHead ( ( Route s ) ( ( Context s ) -- HeadPatch ) -- ( Route s ) ) ;`
 
@@ -290,13 +347,22 @@ Builds a layout transform with an async loader, body wrapper, and head patch bui
 
 Builds a layout transform from a synchronous body wrapper quotation.
 
+#### `.def withLayout ( ( ( Context s ) ( Html Unit ) -- ( Html Unit ) ) ( Array ( Route s ) ) -- ( Array ( Route s ) ) ) ;`
+
+Wraps an array of routes directly with a synchronous body layout wrapper.
+
+#### `.def guardRoutes ( ( ( Context s ) -- ( Task ( LoadResult t ) ) ) ( Array ( Route t ) ) -- ( Array ( Route s ) ) ) ;`
+
+Guards and narrows Context s -> Context t for an array of routes.
+LoadOk t runs the inner route with Context t; LoadRedirect/LoadError short-circuit all methods.
+
 #### `.def staticRoute ( ( Route s ) -- ( Route s ) ) ;`
 
-Marks a route for static prerendering at build time.
+Marks a page route for static prerendering at build time.
 
 #### `.def paths ( ( Route s ) ( -- ( Task ( Array ( Map Str Str ) ) ) ) -- ( Route s ) ) ;`
 
-Addresses of a template that captures. Without them that template is not prerendered.
+Sets dynamic parameter enumeration for static prerendering of a capturing page route.
 
 #### `.def routeId ( ( Route s ) -- Str ) ;`
 
@@ -459,33 +525,46 @@ Builds a WorkerHandler from an App and StaticManifest.
 ## @plylang/kit/Html/Document
 
 A document is a head and the rendered body.
-A HeadPatch field that is Replace replaces the one outside it. Keep leaves it unchanged.
+A HeadPatch field that is Replace replaces the one outside it; Append adds to lists; Keep leaves it unchanged.
 title is a Maybe. Nothing is a value: it clears the outer title.
 The style blocks and scripts come from the DOM walk in Html/Render.
 
 ### Types
 
-#### `.data Head .title ( Maybe Str ) .meta ( Array ( Map Str Str ) ) .link ( Array ( Map Str Str ) ) .lang Str .dir Str ;`
+#### `.data TextDir | DirLtr | DirRtl | DirAuto ;`
 
-Resolved document head metadata: title, meta tags, link tags, lang, and dir.
+Document text direction for the `<html dir="...">` attribute.
+
+#### `.data Head .title ( Maybe Str ) .meta ( Array ( Map Str Str ) ) .link ( Array ( Map Str Str ) ) .lang Str .dir ( Maybe TextDir ) ;`
+
+Resolved document head metadata: title, meta tags, link tags, lang, and optional dir.
 
 #### `.data FieldUpdate a | Keep | Replace a ;`
 
-Partial field update: Keep leaves the outer value unchanged; Replace overrides it.
+Partial scalar field update: Keep leaves the outer value unchanged; Replace overrides it.
 
-#### `.data HeadPatch .title ( FieldUpdate ( Maybe Str ) ) .meta ( FieldUpdate ( Array ( Map Str Str ) ) ) .link ( FieldUpdate ( Array ( Map Str Str ) ) ) .lang ( FieldUpdate Str ) .dir ( FieldUpdate Str ) ;`
+#### `.data ListUpdate a | KeepList | ReplaceList ( Array a ) | AppendList ( Array a ) ;`
 
-Partial update to a document Head; each field either keeps or replaces the outer value.
+Partial list field update: Keep leaves the list unchanged; Replace overrides it; Append adds items.
+
+#### `.data HeadPatch .title ( FieldUpdate ( Maybe Str ) ) .meta ( ListUpdate ( Map Str Str ) ) .link ( ListUpdate ( Map Str Str ) ) .lang ( FieldUpdate Str ) .dir ( FieldUpdate ( Maybe TextDir ) ) ;`
+
+Partial update to a document Head; scalar fields keep/replace, list fields keep/replace/append.
 
 #### `.data RenderedHtml .body Str .style Str .scripts ( Array Str ) ;`
 
 Rendered HTML body string paired with collected style markup and script URLs.
 
+### Instances
+
+- `Semigroup HeadPatch`
+- `Monoid HeadPatch`
+
 ### Words
 
 #### `.def escapeText ( Str -- Str ) ;`
 
-Escapes &, <, >, and " for safe inclusion in HTML text and attribute values.
+Escapes &, <, >, ", and ' for safe inclusion in HTML text and attribute values.
 
 #### `.def renderDocument ( Head RenderedHtml -- Str ) ;`
 
@@ -497,15 +576,15 @@ defaultHead "<p>hi</p>" rawHtml renderDocument "<meta name=\"viewport\" content=
 
 #### `.def defaultHead ( -- Head ) ;`
 
-Language is en. Title and direction are empty.
+Language is en. Title and direction are absent.
 
 #### `.def applyHeadPatch ( Head HeadPatch -- Head ) ;`
 
-Applies a HeadPatch onto a Head, replacing only fields marked Replace.
+Applies a HeadPatch onto a Head.
 
 #### `.def mergePatch ( HeadPatch HeadPatch -- HeadPatch ) ;`
 
-Combines two patches. Replace fields in the second patch override the first.
+Combines two patches. Replace overrides; Append concatenates onto outer lists.
 
 ```ply
 defaultHead "Old" headTitle "New" headTitle mergePatch applyHeadPatch "" rawHtml renderDocument "<title>New</title>" contains  ' => true
@@ -529,7 +608,7 @@ defaultHead "A < B" headTitle applyHeadPatch "" rawHtml renderDocument "<title>A
 
 #### `.def headWith ( Str ( Array ( Map Str Str ) ) ( Array ( Map Str Str ) ) -- HeadPatch ) ;`
 
-Title, meta, and links. Language and direction stay as they were.
+Title, meta, and links (replacing outer lists). Language and direction stay as they were.
 
 #### `.def clearHeadTitle ( -- HeadPatch ) ;`
 
@@ -543,24 +622,40 @@ defaultHead "Outer" headTitle applyHeadPatch clearHeadTitle applyHeadPatch "" ra
 
 Builds a HeadPatch that replaces the document's `<meta>` tags.
 
+#### `.def appendMetas ( ( Array ( Map Str Str ) ) -- HeadPatch ) ;`
+
+Builds a HeadPatch that appends `<meta>` tags onto existing outer tags.
+
+#### `.def appendMeta ( ( Map Str Str ) -- HeadPatch ) ;`
+
+Builds a HeadPatch that appends a single `<meta>` tag onto existing outer tags.
+
 #### `.def headLinks ( ( Array ( Map Str Str ) ) -- HeadPatch ) ;`
 
 Builds a HeadPatch that replaces the document's `<link>` tags.
+
+#### `.def appendLinks ( ( Array ( Map Str Str ) ) -- HeadPatch ) ;`
+
+Builds a HeadPatch that appends `<link>` tags onto existing outer tags.
+
+#### `.def appendLink ( ( Map Str Str ) -- HeadPatch ) ;`
+
+Builds a HeadPatch that appends a single `<link>` tag onto existing outer tags.
 
 #### `.def htmlLang ( Str -- HeadPatch ) ;`
 
 Builds a HeadPatch that sets the `<html lang="...">` attribute.
 
 ```ply
-defaultHead "fr" htmlLang applyHeadPatch "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument "lang=\"fr\"" contains  ' => true
+defaultHead "fr" htmlLang applyHeadPatch DirRtl htmlDir applyHeadPatch "" rawHtml renderDocument "lang=\"fr\"" contains  ' => true
 ```
 
-#### `.def htmlDir ( Str -- HeadPatch ) ;`
+#### `.def htmlDir ( TextDir -- HeadPatch ) ;`
 
-Builds a HeadPatch that sets the `<html dir="...">` attribute.
+Builds a HeadPatch that sets the `<html dir="...">` attribute using a typed TextDir.
 
 ```ply
-defaultHead "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument " dir=\"rtl\"" contains  ' => true
+defaultHead DirRtl htmlDir applyHeadPatch "" rawHtml renderDocument " dir=\"rtl\"" contains  ' => true
 ```
 
 #### `.def metaTag ( Str Str -- ( Map Str Str ) ) ;`
@@ -706,7 +801,7 @@ env is the platform bindings. On Node the map is empty.
 
 ### Types
 
-#### `.data Context s .method Str .url Str .path Str .params ( Map Str Str ) .query ( Map Str Str ) .headers ( Map Str Str ) .cookies ( Map Str Str ) .request Request .routeId Str .state s .client ( Maybe Str ) .live LiveBroker .env Bindings ;`
+#### `.data Context s .method HttpMethod .url Str .path Str .params ( Map Str Str ) .query ( Map Str ( Array Str ) ) .headers ( Map Str Str ) .cookies ( Map Str Str ) .request Request .routeId ( Maybe Str ) .state s .client ( Maybe Str ) .live LiveBroker .env Bindings ;`
 
 Per-request context passed to route loaders, views, actions, and middleware.
 
@@ -715,6 +810,14 @@ Per-request context passed to route loaders, views, actions, and middleware.
 #### `.def contextOf ( Request s -- ( Context s ) ) ;`
 
 Constructs a Context from a Request and initial application state.
+
+#### `.def withState ( ( Context s ) t -- ( Context t ) ) ;`
+
+Replaces the typed state on a Context, allowing safe narrowing from Context s to Context t.
+
+#### `.def mapState ( ( Context s ) ( s -- t ) -- ( Context t ) ) ;`
+
+Maps a transformation over the typed state inside a Context.
 
 #### `.def param ( ( Context s ) Str -- ( Maybe Str ) ) ;`
 
@@ -726,7 +829,11 @@ Looks up a captured route parameter by name, falling back to a default string.
 
 #### `.def queryParam ( ( Context s ) Str -- ( Maybe Str ) ) ;`
 
-Looks up a URL query parameter by name.
+Looks up the first value of a URL query parameter by name.
+
+#### `.def queryParams ( ( Context s ) Str -- ( Array Str ) ) ;`
+
+Looks up all values of a URL query parameter by name.
 
 #### `.def queryOr ( ( Context s ) Str Str -- Str ) ;`
 
@@ -740,9 +847,9 @@ Looks up a request header by name (case-insensitive).
 
 Looks up a request cookie by name.
 
-#### `.def readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) ) ;`
+#### `.def readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str ( Array Str ) ) ) ) ) ;`
 
-Reads and parses the request body as application/x-www-form-urlencoded fields.
+Reads and parses the request body as application/x-www-form-urlencoded multi-value fields.
 
 #### `.def readBodyJson ( ( Context s ) -- ( Task ( Either Str Json ) ) ) ;`
 
@@ -767,6 +874,10 @@ SameSite attribute for an HTTP Set-Cookie header.
 #### `.data Cookie .name Str .value Str .path Str .httpOnly Bool .secure Bool .sameSite SameSite .maxAge ( Maybe Num ) ;`
 
 HTTP response cookie configuration for Set-Cookie headers.
+
+#### `.newtype Secret = Str ;`
+
+Typed secret key wrapper to prevent swapping secret and payload arguments and forbid empty secrets.
 
 ### Words
 
@@ -819,103 +930,185 @@ Creates an expired cookie for the given name, clearing the Secure flag when secu
 "sid" false clearCookie serializeCookie "Secure" contains  ' => false
 ```
 
-#### `.def signValue ( Str Str -- Str ) ;`
+#### `.def signValue ( Str Secret -- Str ) ;`
 
-HMAC-SHA-256 (subject-first: value, then secret). The value and the signature sit in one string, separated by a dot.
+HMAC-SHA-256 (subject-first: value, then Secret). The value and signature sit separated by a dot.
 
-#### `.def verifyValue ( Str Str -- ( Maybe Str ) ) ;`
+#### `.def verifyValue ( Str Secret -- ( Maybe Str ) ) ;`
 
-The value, when the signature is ours (subject-first: signed string, then secret). A broken one is empty.
-
-```ply
-"abc" "secret" signValue "secret" verifyValue "" fromMaybe  ' => "abc"
-"abc" "secret" signValue "other" verifyValue "" fromMaybe  ' => ""
-```
-
-#### `.def signedCookie ( Cookie Str -- Cookie ) ;`
-
-The same cookie, with the value signed by this secret.
+Verifies a signed string with a typed Secret. Returns Nothing on invalid or tampered signatures.
 
 ```ply
-"sid" "abc" cookie "secret" signedCookie serializeCookie "HttpOnly" contains  ' => true
+"abc" "secret" Secret signValue "secret" Secret verifyValue  ' => "abc" Just
+"abc" "secret" Secret signValue "other" Secret verifyValue  ' => Nothing
 ```
 
-#### `.def verifySignedCookie ( Request Str Str -- ( Maybe Str ) ) ;`
+#### `.def signedCookie ( Cookie Secret -- Cookie ) ;`
 
-The cookie of this name, synchronously verified with this secret.
+The same cookie, with the value signed by this Secret.
 
-#### `.def issueSignedCookie ( Str Str Str Num Bool -- Cookie ) ;`
+```ply
+"sid" "abc" cookie "secret" Secret signedCookie serializeCookie "HttpOnly" contains  ' => true
+```
+
+#### `.def verifySignedCookie ( Request Str Secret -- ( Maybe Str ) ) ;`
+
+Reads and synchronously verifies the named cookie with a typed Secret.
+
+#### `.def issueSignedCookie ( Str Str Secret Num Bool -- Cookie ) ;`
 
 Builds a signed HttpOnly cookie: ( name value secret maxAgeSeconds secure -- Cookie ).
 
 ```ply
-"sid" "u1" "sec" 3600 true issueSignedCookie serializeCookie "Max-Age=3600" contains  ' => true
-```
-
-#### `.def readSignedCookie ( Request Str Str -- ( Maybe Str ) ) ;`
-
-Reads and verifies a signed cookie, returning Nothing when the secret is empty.
-
-```ply
-"GET" "https://kit.local/" emptyMap "cookie" "sid=u1.bad" insert "" requestOf "sid" "" readSignedCookie "" fromMaybe  ' => ""
-"sid" "u1" "sec" 3600 true issueSignedCookie value>> "sid=" swap concat emptyMap "cookie" rot insert "GET" "https://kit.local/" rot "" requestOf "sid" "sec" readSignedCookie "" fromMaybe  ' => "u1"
+"sid" "u1" "sec" Secret 3600 true issueSignedCookie serializeCookie "Max-Age=3600" contains  ' => true
+"sid" "u1" "sec" Secret 3600 true issueSignedCookie value>> "sid=" swap concat emptyMap "cookie" rot insert "GET" "https://kit.local/" rot "" requestOf "sid" "sec" Secret verifySignedCookie  ' => "u1" Just
 ```
 
 #### `.def serializeCookie ( Cookie -- Str ) ;`
 
-Serializes a Cookie into a Set-Cookie header value string.
+Serializes a Cookie into a Set-Cookie header value string, stripping CR/LF and attribute-injection semicolons.
+
+#### `.def secret ( Str -- ( Maybe Secret ) ) ;`
+
+Constructs a Secret from a non-empty string, returning Nothing if the string is empty.
 
 ---
 
 ## @plylang/kit/Http/Form
 
-Form, query-string, and route parameter extraction helpers.
+Honest form, query-string, and route parameter extraction plus applicative FormDecoder.
+Never collapses absent fields to "" sentinels; use Maybe extractors or composable FormDecoder.
 
 ### Types
 
-#### `.alias FormMap = ( Map Str Str ) ;`
+#### `.alias FormMap = ( Map Str ( Array Str ) ) ;`
 
-Map of decoded URL-encoded form fields (first value per key).
+Multi-value map of decoded URL-encoded form fields.
+
+#### `.data FieldError .field Str .message Str ;`
+
+Validation error associated with a specific form field name.
+
+#### `.newtype FormDecoder a = ( FormMap -- ( Validation ( Array FieldError ) a ) ) ;`
+
+Composable applicative form decoder accumulating all FieldErrors left-to-right.
+
+### Instances
+
+- `Setoid FieldError`
+- `Show FieldError`
+- `Functor FormDecoder`
+- `Apply FormDecoder`
+- `Applicative FormDecoder`
+- `Alt FormDecoder`
 
 ### Words
 
-#### `.def firstField ( FormMap Str -- Str ) ;`
+#### `.def fields ( FormMap Str -- ( Array Str ) ) ;`
 
-Looks up a form field by name, returning "" when absent.
+Returns all submitted values for a form field (empty array when absent).
+
+#### `.def field ( FormMap Str -- ( Maybe Str ) ) ;`
+
+Returns the first submitted value for a form field as Maybe Str.
 
 ```ply
-emptyMap "user" "ada" insert "user" firstField  ' => "ada"
-emptyMap "user" firstField                      ' => ""
+"user=ada" parseFormUrlEncoded "user" field  ' => "ada" Just
+emptyMap "user" field                        ' => Nothing
 ```
 
-#### `.def trimmedField ( FormMap Str -- Str ) ;`
+#### `.def trimmedField ( FormMap Str -- ( Maybe Str ) ) ;`
 
-Looks up a form field and trims leading and trailing whitespace.
+Looks up a form field and trims leading and trailing whitespace, preserving Maybe.
 
 ```ply
-emptyMap "user" "  ada \n" insert "user" trimmedField  ' => "ada"
+"user=++ada+%0A" parseFormUrlEncoded "user" trimmedField  ' => "ada" Just
+```
+
+#### `.def nonEmptyField ( FormMap Str -- ( Maybe Str ) ) ;`
+
+Looks up a form field, trims whitespace, and returns Nothing when absent or empty.
+
+```ply
+"user=+++" parseFormUrlEncoded "user" nonEmptyField  ' => Nothing
 ```
 
 #### `.def hasField ( FormMap Str -- Bool ) ;`
 
-Returns true when a form field is present and non-empty.
+Returns true when a form field is present and non-empty after trimming.
 
 ```ply
-emptyMap "agree" "1" insert "agree" hasField  ' => true
-emptyMap "agree" "" insert "agree" hasField   ' => false
+"agree=1" parseFormUrlEncoded "agree" hasField  ' => true
+"agree=" parseFormUrlEncoded "agree" hasField   ' => false
 ```
 
-#### `.def queryField ( Request Str -- Str ) ;`
+#### `.def queryField ( Request Str -- ( Maybe Str ) ) ;`
 
-Looks up a URL query parameter on a Request, returning "" when absent.
+Looks up the first value of a URL query parameter on a Request.
 
 ```ply
-"GET" "https://kit.local/?lang=ja" emptyMap "" requestOf "lang" queryField  ' => "ja"
+"GET" "https://kit.local/?lang=ja" emptyMap "" requestOf "lang" queryField  ' => "ja" Just
 ```
 
-#### `.def paramAt ( ( Context s ) Str -- Str ) ;`
+#### `.def paramField ( ( Context s ) Str -- ( Maybe Str ) ) ;`
 
-Looks up a matched route path parameter on a Context, returning "" when absent.
+Looks up a matched route path parameter on a Context.
+
+#### `.def decodeFormValidation ( FormMap ( FormDecoder a ) -- ( Validation ( Array FieldError ) a ) ) ;`
+
+Runs a FormDecoder on a FormMap, returning Validation (Array FieldError) a.
+
+#### `.def decodeForm ( FormMap ( FormDecoder a ) -- ( Either ( Array FieldError ) a ) ) ;`
+
+Runs a FormDecoder on a FormMap, returning Either (Array FieldError) a.
+
+#### `.def fSucceed ( a -- ( FormDecoder a ) ) ;`
+
+Always succeeds with the given value.
+
+#### `.def fFail ( Str Str -- ( FormDecoder a ) ) ;`
+
+Always fails with a FieldError for the given field name and message.
+
+#### `.def reqField ( Str Str -- ( FormDecoder Str ) ) ;`
+
+Decodes a required non-empty form field (without trimming, e.g. for passwords).
+
+#### `.def reqTrimmed ( Str Str -- ( FormDecoder Str ) ) ;`
+
+Decodes a required form field, trimming whitespace and failing with (field, message) when blank.
+
+#### `.def optField ( Str -- ( FormDecoder ( Maybe Str ) ) ) ;`
+
+Decodes an optional raw form field (absent yields Valid Nothing).
+
+#### `.def optTrimmed ( Str -- ( FormDecoder ( Maybe Str ) ) ) ;`
+
+Decodes an optional trimmed form field (absent or blank yields Valid Nothing).
+
+#### `.def allValues ( Str -- ( FormDecoder ( Array Str ) ) ) ;`
+
+Decodes all values of a multi-value form field (checkboxes / multi-selects).
+
+#### `.def fCheck ( ( FormDecoder a ) Str Str ( a -- Bool ) -- ( FormDecoder a ) ) ;`
+
+Refines a FormDecoder with a predicate, producing a FieldError (field, message) when false.
+
+#### `.def fValidate ( ( FormDecoder a ) Str ( a -- ( Either Str b ) ) -- ( FormDecoder b ) ) ;`
+
+Validates/parses a decoded field value via (a -- Either Str b), attaching field name on Left.
+
+#### `.def fAndThen ( ( FormDecoder a ) ( a -- ( FormDecoder b ) ) -- ( FormDecoder b ) ) ;`
+
+Dependent form decoding. Short-circuits if the first decoder fails.
+
+#### `.def firstFieldError ( ( Array FieldError ) -- ( Maybe Str ) ) ;`
+
+Returns the message of the first FieldError, if any.
+
+#### `.def fieldErrorFor ( ( Array FieldError ) Str -- ( Maybe Str ) ) ;`
+
+Returns the first error message targeting a specific field name.
 
 ---
 
@@ -967,6 +1160,14 @@ Wraps an array of Json values as a JSON array.
 
 Extracts the elements of a JSON array (empty array if not a JSON array).
 
+#### `.foreign maybeArrayOfJson ( Json -- ( Maybe ( Array Json ) ) ) ;`
+
+Extracts the elements of a JSON array, returning Nothing if not a JSON array.
+
+#### `.foreign maybeObjOfJson ( Json -- ( Maybe Json ) ) ;`
+
+Returns Just the Json value when it is a JSON object, or Nothing otherwise.
+
 #### `.foreign entriesOfJson ( Json -- ( Array ( Entry Str Json ) ) ) ;`
 
 Extracts key/value entries of a JSON object (empty array if not a JSON object).
@@ -1007,21 +1208,58 @@ Sets a numeric property on a JSON object.
 
 Sets a boolean property on a JSON object.
 
-#### `.def strAt ( Json Str -- Str ) ;`
+#### `.def putNull ( Json Str -- Json ) ;`
 
-Reads a string property from a JSON object, defaulting to "".
+Sets a JSON null property on a JSON object.
 
-```ply
-emptyJson "name" "ada" putStr "name" strAt  ' => "ada"
-```
+#### `.def putArray ( Json Str ( Array Json ) -- Json ) ;`
+
+Sets a JSON array property on a JSON object.
+
+#### `.def putMaybe ( Json Str ( Maybe a ) ( a -- Json ) -- Json ) ;`
+
+Sets an optional property on a JSON object when Just, omitting it when Nothing.
+
+#### `.def optStrAt ( Json Str -- ( Maybe Str ) ) ;`
+
+Reads a string property from a JSON object, returning Nothing if absent or non-string (preserves "").
 
 #### `.def maybeStrAt ( Json Str -- ( Maybe Str ) ) ;`
 
 Reads a non-empty string property from a JSON object, returning Nothing if absent, null, or "".
 
 ```ply
-emptyJson "bio" "" putStr "bio" maybeStrAt "" fromMaybe  ' => ""
-emptyJson "bio" "hi" putStr "bio" maybeStrAt "" fromMaybe  ' => "hi"
+emptyJson "bio" "" putStr "bio" maybeStrAt    ' => Nothing
+emptyJson "bio" "" putStr "bio" optStrAt      ' => "" Just
+emptyJson "bio" "hi" putStr "bio" maybeStrAt  ' => "hi" Just
+```
+
+#### `.def maybeNumAt ( Json Str -- ( Maybe Num ) ) ;`
+
+Reads a numeric property from a JSON object, returning Nothing if absent, null, or non-number.
+
+#### `.def maybeBoolAt ( Json Str -- ( Maybe Bool ) ) ;`
+
+Reads a boolean property from a JSON object, returning Nothing if absent, null, or non-boolean.
+
+#### `.def maybeBoolNumAt ( Json Str -- ( Maybe Bool ) ) ;`
+
+Reads a SQLite-style numeric boolean (0 = false, non-zero = true), returning Nothing if absent/null.
+
+#### `.def maybeArrayAt ( Json Str -- ( Maybe ( Array Json ) ) ) ;`
+
+Reads a JSON array property from a JSON object, returning Nothing if absent or not an array.
+
+#### `.def maybeObjAt ( Json Str -- ( Maybe Json ) ) ;`
+
+Reads a nested JSON object property, returning Nothing if absent or not an object.
+
+#### `.def strAt ( Json Str -- Str ) ;`
+
+Reads a string property from a JSON object, defaulting to "".
+
+```ply
+emptyJson "name" "ada" putStr "name" strAt  ' => "ada"
 ```
 
 #### `.def numAt ( Json Str -- Num ) ;`
@@ -1053,9 +1291,19 @@ What arrived. Request is a plain Ply record; headers are stored lowercase.
 
 What the platform bound. On Node the map is empty.
 
-#### `.data Request .method Str .url Str .headers ( Map Str Str ) .body ( Task ( Either Str Str ) ) .client ( Maybe Str ) .env Bindings .csrfToken ( Maybe Str ) ;`
+#### `.data HttpMethod | HttpGet | HttpPost | HttpPut | HttpPatch | HttpDelete | HttpHead | HttpOptions | HttpCustom Str ;`
 
-Incoming HTTP request with method, URL, lowercase headers, lazy body task, client IP, bindings, and CSRF token.
+Typed HTTP request method.
+
+#### `.data Request .method HttpMethod .url Str .headers ( Map Str Str ) .body ( Task ( Either Str Str ) ) .client ( Maybe Str ) .env Bindings .csrfToken ( Maybe Str ) ;`
+
+Incoming HTTP request with typed method, URL, lowercase headers, lazy body task, client IP, bindings, and CSRF token.
+
+### Instances
+
+- `Show HttpMethod`
+- `Setoid HttpMethod`
+- `Ord HttpMethod`
 
 ### Words
 
@@ -1063,12 +1311,12 @@ Incoming HTTP request with method, URL, lowercase headers, lazy body task, clien
 
 Returns an empty platform Bindings map.
 
-#### `.foreign bindingStr ( Bindings Str -- Str ) ;`
+#### `.foreign binding ( Bindings Str -- ( Maybe Str ) ) ;`
 
-Reads a string binding (such as a secret or env var) from Bindings, returning "" if absent.
+Reads a non-empty string binding (such as a secret or env var) from Bindings.
 
 ```ply
-emptyBindings "SESSION_SECRET" bindingStr  ' => ""
+emptyBindings "SESSION_SECRET" binding  ' => Nothing
 ```
 
 #### `.foreign hasBinding ( Bindings Str -- Bool ) ;`
@@ -1079,21 +1327,33 @@ Returns true when a non-null binding with the given name exists in Bindings.
 emptyBindings "DB" hasBinding  ' => false
 ```
 
+#### `.def methodName ( HttpMethod -- Str ) ;`
+
+Renders an HttpMethod as its uppercase HTTP token string.
+
+#### `.def parseMethod ( Str -- HttpMethod ) ;`
+
+Parses an HTTP method string (case-insensitive, blank defaults to HttpGet) into HttpMethod.
+
 #### `.def requestOf ( Str Str ( Map Str Str ) Str -- Request ) ;`
 
-Constructs an in-memory Request from method, URL, headers map, and body string.
+Constructs an in-memory Request from method string, URL, headers map, and body string.
 
 #### `.def hostRequest ( Str Str ( Array ( Entry Str Str ) ) Str ( Maybe Str ) Bindings -- Request ) ;`
 
 Constructs a Request from raw host inputs (used by Node Serve and Cloudflare Worker).
 
-#### `.def methodOf ( Request -- Str ) ;`
+#### `.def methodOf ( Request -- HttpMethod ) ;`
 
 Returns the HTTP method of a Request.
 
 #### `.def urlOf ( Request -- Str ) ;`
 
 Returns the full URL string of a Request.
+
+#### `.def isHttpsRequest ( Request -- Bool ) ;`
+
+Returns true when the Request URL uses HTTPS (or x-forwarded-proto is https).
 
 #### `.def requestHeaders ( Request -- ( Map Str Str ) ) ;`
 
@@ -1120,21 +1380,23 @@ Extracts the normalized pathname component from a Request URL.
 "GET" "https://kit.local?a=1" emptyMap "" requestOf pathOf  ' => "/"
 ```
 
-#### `.def parseFormUrlEncoded ( Str -- ( Map Str Str ) ) ;`
+#### `.def parseFormUrlEncoded ( Str -- ( Map Str ( Array Str ) ) ) ;`
 
-The first copy of a name stays. + in a value is a space. The name is only percent-decoded.
+Parses application/x-www-form-urlencoded pairs preserving all repeated values per key.
+Decodes + as space and percent-escapes on both keys and values.
 
 ```ply
-"a=1&a=2&b=c+d" parseFormUrlEncoded "b" lookup "" fromMaybe  ' => "c d"
-"a%20b=c%2Bd" parseFormUrlEncoded "a b" lookup "" fromMaybe  ' => "c+d"
+"a=1&a=2&b=c+d" parseFormUrlEncoded "a" lookup  ' => < "1" "2" > Just
+"a+1=c+d" parseFormUrlEncoded "a 1" lookup      ' => < "c d" > Just
+"a%20b=c%2Bd" parseFormUrlEncoded "a b" lookup  ' => < "c+d" > Just
 ```
 
-#### `.def queryOf ( Request -- ( Map Str Str ) ) ;`
+#### `.def queryOf ( Request -- ( Map Str ( Array Str ) ) ) ;`
 
-Parses the URL query string of a Request into a key/value map.
+Parses the URL query string of a Request into a multi-value map.
 
 ```ply
-"GET" "/search?x=2&x=3" emptyMap "" requestOf queryOf "x" lookup "" fromMaybe  ' => "2"
+"GET" "/search?x=2&x=3" emptyMap "" requestOf queryOf "x" lookup  ' => < "2" "3" > Just
 ```
 
 #### `.def requestCookies ( Request -- ( Map Str Str ) ) ;`
@@ -1142,7 +1404,7 @@ Parses the URL query string of a Request into a key/value map.
 Parses the Cookie header of a Request into a key/value map.
 
 ```ply
-"GET" "http://kit.local/" emptyMap "cookie" " a=b%20c; a=no" insert "" requestOf requestCookies "a" lookup "" fromMaybe  ' => "b c"
+"GET" "http://kit.local/" emptyMap "cookie" " a=b%20c; a=no" insert "" requestOf requestCookies "a" lookup  ' => "b c" Just
 ```
 
 #### `.def readText ( Request -- ( Task ( Either Str Str ) ) ) ;`
@@ -1153,9 +1415,9 @@ The body as text.
 
 Reads and parses the Request body as JSON.
 
-#### `.def readForm ( Request -- ( Task ( Either Str ( Map Str Str ) ) ) ) ;`
+#### `.def readForm ( Request -- ( Task ( Either Str ( Map Str ( Array Str ) ) ) ) ) ;`
 
-Reads and parses the Request body as URL-encoded form fields.
+Reads and parses the Request body as multi-value URL-encoded form fields.
 
 ---
 
@@ -1170,35 +1432,27 @@ cookies are the Set-Cookie lines. The host writes them as they are.
 
 Opaque binary byte buffer returned by binary HTTP responses.
 
-#### `.data TextBody .status Num .headers ( Map Str Str ) .cookies ( Array Str ) .type Str .body Str ;`
+#### `.data RedirectStatus | MovedPermanently | Found | SeeOther | TemporaryRedirect | PermanentRedirect ;`
 
-Payload of a UTF-8 text HTTP response.
+Valid HTTP redirect status codes (301, 302, 303, 307, 308).
 
-#### `.data BinaryBody .status Num .headers ( Map Str Str ) .cookies ( Array Str ) .type Str .bytes Bytes ;`
+#### `.data ResponseBody | EmptyBody | TextBody .contentType Str .text Str | BinaryBody .contentType Str .bytes Bytes | RedirectBody .location Str | ErrorBody .message Str | StreamBody .heartbeatMs ( Maybe Num ) .channelId ChannelId .replayBody Str ;`
 
-Payload of a binary HTTP response.
+Body payload of an HTTP Response.
 
-#### `.data RedirectBody .status Num .location Str .headers ( Map Str Str ) .cookies ( Array Str ) ;`
-
-Payload of an HTTP redirect response.
-
-#### `.data ErrorBody .status Num .message Str .headers ( Map Str Str ) .cookies ( Array Str ) ;`
-
-Payload of a structured HTTP error response.
-
-#### `.data StreamBody .status Num .headers ( Map Str Str ) .cookies ( Array Str ) .heartbeatMs Num .channelId ChannelId .replayBody Str ;`
-
-Payload of a streaming Server-Sent Events HTTP response.
-
-#### `.data Response | TextResponse TextBody | Binary BinaryBody | Redirect RedirectBody | ErrorResponse ErrorBody | StreamResponse StreamBody ;`
+#### `.data Response .status Num .headers ( Map Str Str ) .cookies ( Array Str ) .body ResponseBody ;`
 
 HTTP response value produced by Kit handlers and middleware.
 
-#### `.data WireResponse | WireText .status Num .headers ( Array ( Entry Str Str ) ) .cookies ( Array Str ) .body Str | WireBytes .status Num .headers ( Array ( Entry Str Str ) ) .cookies ( Array Str ) .bytes Bytes | WireStream .status Num .headers ( Array ( Entry Str Str ) ) .cookies ( Array Str ) .heartbeatMs Num .channelId ChannelId .replayBody Str ;`
+#### `.data WireResponse | WireText .status Num .headers ( Array ( Entry Str Str ) ) .cookies ( Array Str ) .body Str | WireBytes .status Num .headers ( Array ( Entry Str Str ) ) .cookies ( Array Str ) .bytes Bytes | WireStream .status Num .headers ( Array ( Entry Str Str ) ) .cookies ( Array Str ) .heartbeatMs ( Maybe Num ) .channelId ChannelId .replayBody Str ;`
 
 The value the host writes. The type and the location are already headers. WireStream is the open channel.
 
 ### Words
+
+#### `.def redirectStatusCode ( RedirectStatus -- Num ) ;`
+
+Numeric HTTP status code for a RedirectStatus.
 
 #### `.def body ( Str Str -- Response ) ;`
 
@@ -1213,7 +1467,7 @@ Creates a 200 OK binary Response with the given content-type and Bytes payload.
 Creates a 200 OK application/json Response serialized from a Json value.
 
 ```ply
-"hi" strJson json bodyOf  ' => "\"hi\""
+"hi" strJson json bodyOf  ' => "\"hi\"" Just
 ```
 
 #### `.def text ( Str -- Response ) ;`
@@ -1222,7 +1476,7 @@ Creates a 200 OK text/plain Response.
 
 ```ply
 "hi" text statusOf show  ' => "200"
-"hi" text bodyOf         ' => "hi"
+"hi" text bodyOf         ' => "hi" Just
 ```
 
 #### `.def html ( Str -- Response ) ;`
@@ -1233,12 +1487,16 @@ Creates a 200 OK text/html Response.
 
 Creates a 204 No Content Response with an empty body.
 
-#### `.def redirectTo ( Str Num -- Response ) ;`
+#### `.def notModified ( -- Response ) ;`
 
-Creates a redirect Response to the given location with the given status code (defaults to 303 if not a valid redirect code).
+Creates a 304 Not Modified Response with an empty body.
+
+#### `.def redirectTo ( Str RedirectStatus -- Response ) ;`
+
+Creates a redirect Response to the given location with a typed RedirectStatus.
 
 ```ply
-"/next" 301 redirectTo statusOf show  ' => "301"
+"/next" MovedPermanently redirectTo statusOf show  ' => "301"
 ```
 
 #### `.def redirect ( Str -- Response ) ;`
@@ -1254,8 +1512,36 @@ Creates a 303 See Other redirect Response to the given location.
 Creates an ErrorResponse with the given HTTP status code and message.
 
 ```ply
-400 "no" errorResponse bodyOf  ' => "no"
+400 "no" errorResponse bodyOf  ' => "no" Just
 ```
+
+#### `.def created ( Json -- Response ) ;`
+
+Creates a 201 Created Response from a Json value.
+
+#### `.def badRequest ( Str -- Response ) ;`
+
+Creates a 400 Bad Request ErrorResponse.
+
+#### `.def unauthorized ( Str -- Response ) ;`
+
+Creates a 401 Unauthorized ErrorResponse.
+
+#### `.def forbidden ( Str -- Response ) ;`
+
+Creates a 403 Forbidden ErrorResponse.
+
+#### `.def notFound ( Str -- Response ) ;`
+
+Creates a 404 Not Found ErrorResponse.
+
+#### `.def unprocessable ( Str -- Response ) ;`
+
+Creates a 422 Unprocessable Entity ErrorResponse.
+
+#### `.def serverError ( Str -- Response ) ;`
+
+Creates a 500 Internal Server Error ErrorResponse.
 
 #### `.def withStatus ( Response Num -- Response ) ;`
 
@@ -1266,8 +1552,12 @@ Sets the HTTP status code on a Response.
 Sets a header (lowercased name) on a Response.
 
 ```ply
-"ok" text "X-A" "1" withHeader "x-a" responseHeader "" fromMaybe  ' => "1"
+"ok" text "X-A" "1" withHeader "x-a" responseHeader  ' => "1" Just
 ```
+
+#### `.def withHeaders ( Response ( Array ( Entry Str Str ) ) -- Response ) ;`
+
+Sets multiple headers on a Response.
 
 #### `.def hasCookie ( Response Str -- Bool ) ;`
 
@@ -1277,16 +1567,20 @@ Returns true if the Response already sets a cookie with the given name.
 
 Appends a serialized Set-Cookie header to a Response.
 
+#### `.def withCookies ( Response ( Array Cookie ) -- Response ) ;`
+
+Appends multiple Set-Cookie headers to a Response.
+
 ```ply
 "ok" text "sid" "abc" cookie withCookie "sid" hasCookie  ' => true
 ```
 
 #### `.def vary ( Response Str -- Response ) ;`
 
-Appends a header name to the Response Vary header.
+Appends a header name to the Response Vary header without duplicating existing tokens.
 
 ```ply
-"ok" text "accept" vary "en" vary "vary" responseHeader "" fromMaybe  ' => "accept, en"
+"ok" text "accept" vary "en" vary "Accept" vary "vary" responseHeader  ' => "accept, en" Just
 ```
 
 #### `.def statusOf ( Response -- Num ) ;`
@@ -1297,9 +1591,9 @@ Returns the HTTP status code of a Response.
 
 Looks up a response header by name (case-insensitive).
 
-#### `.def bodyOf ( Response -- Str ) ;`
+#### `.def bodyOf ( Response -- ( Maybe Str ) ) ;`
 
-Extracts the text body, redirect location, or error message from a Response (empty for binary/stream).
+Extracts the text body, redirect location, or error message from a Response, or Nothing for empty/binary/stream.
 
 #### `.def stripBody ( Response -- Response ) ;`
 
@@ -1307,7 +1601,7 @@ A HEAD response keeps the headers and sends no body.
 An open stream becomes an empty document of the same status. No listener is attached.
 
 ```ply
-"ok" text stripBody bodyOf  ' => ""
+"ok" text stripBody bodyOf  ' => "" Just
 ```
 
 #### `.def toWireResponse ( Response -- WireResponse ) ;`
@@ -1320,17 +1614,13 @@ Headers carry the type and the location. The host writes the bytes and the strea
 
 An application SSE channel. The path is chosen and is not /live.
 The response stays open. The host writes events to whoever is listening.
-A comment heartbeat keeps the connection from looking idle. The default is 15 seconds.
-Zero and below send no heartbeat. withReplay supplies what a reconnecting browser missed.
-Without that, an event sent while nobody was listening is gone.
-Copies of a channel hold its ChannelId. The listeners live under that id.
+A comment heartbeat keeps the connection from looking idle (default Just 15000 ms; Nothing disables).
 
 ### Types
 
-#### `.data SseChannel .path Str .heartbeatMs Num .replay ( Maybe ( ( Maybe Str ) -- ( Array LiveEvent ) ) ) .channelId ChannelId ;`
+#### `.data SseChannel .path Str .heartbeatMs ( Maybe Num ) .replay ( Maybe ( ( Maybe Str ) -- ( Array LiveEvent ) ) ) .channelId ChannelId ;`
 
-The path, the heartbeat, the replay callback, and the id the host listens on.
-withHeartbeat and withReplay copy this record. Both hold the same channelId.
+The path, optional heartbeat interval (ms), replay callback, and host channel id.
 
 ### Words
 
@@ -1340,7 +1630,11 @@ The path is required. /live belongs to the WebSocket channel.
 
 #### `.def withHeartbeat ( SseChannel Num -- SseChannel ) ;`
 
-How often a comment heartbeat is written, in milliseconds. Zero and below write none.
+Sets the comment heartbeat interval in milliseconds (<= 0 disables heartbeat).
+
+#### `.def withoutHeartbeat ( SseChannel -- SseChannel ) ;`
+
+Disables comment heartbeats on this SSE channel.
 
 #### `.def withReplay ( SseChannel ( ( Maybe Str ) -- ( Array LiveEvent ) ) -- SseChannel ) ;`
 
@@ -1375,7 +1669,7 @@ Reads the Last-Event-ID header from a Request, returning Nothing when absent or 
 
 #### `.def sseRoute ( SseChannel -- ( Route s ) ) ;`
 
-GET route for this SSE channel.
+GET endpoint route for this SSE channel.
 
 #### `.def publishSse ( SseChannel LiveEvent -- ( Effect Unit ) ) ;`
 
@@ -1390,15 +1684,18 @@ Sends a kit-part fragment invalidation event on this SSE channel.
 ## @plylang/kit/Middleware/Csp
 
 Content-Security-Policy builder. The four secure defaults stay unless replaced.
-setDirective replaces a directive; allowDirective / allowScript / allowStyle append to an existing
-directive so dev import-map script hashes are preserved.
-reportOnly writes the report-only header. Directives are sorted so one policy is one string.
+setDirective replaces a directive; allowDirective / allowScript / allowStyle append tokens
+without duplicating existing tokens so dev import-map script hashes are preserved.
 
 ### Types
 
-#### `.data CspPolicy .rules ( Map Str Str ) .report Bool ;`
+#### `.data CspMode | Enforce | ReportOnly ;`
 
-Content-Security-Policy directive map and report-only flag.
+Enforcement mode for a Content-Security-Policy header.
+
+#### `.data CspPolicy .rules ( Map Str Str ) .mode CspMode ;`
+
+Content-Security-Policy directive map and enforcement mode.
 
 ### Words
 
@@ -1412,14 +1709,14 @@ The directive name is under the value. Replaces any previous value for that dire
 
 #### `.def allowDirective ( CspPolicy Str Str -- CspPolicy ) ;`
 
-Appends tokens to an existing directive (or creates it if absent). Preserves dev script hashes.
+Appends tokens to an existing directive (or creates it if absent) with token-level deduplication.
 
 #### `.def allowScript ( CspPolicy Str -- CspPolicy ) ;`
 
 Appends a source token to the script-src directive.
 
 ```ply
-defaultCsp "script-src" "'self'" setDirective "https://cdn.example" allowScript rules>> "script-src" lookup "" fromMaybe  ' => "'self' https://cdn.example"
+defaultCsp "script-src" "'self'" setDirective "https://cdn.example" allowScript rules>> "script-src" lookup  ' => "'self' https://cdn.example" Just
 ```
 
 #### `.def allowStyle ( CspPolicy Str -- CspPolicy ) ;`
@@ -1427,7 +1724,7 @@ defaultCsp "script-src" "'self'" setDirective "https://cdn.example" allowScript 
 Appends a source token to the style-src directive.
 
 ```ply
-defaultCsp "'self' 'unsafe-inline'" allowStyle rules>> "style-src" lookup "" fromMaybe  ' => "'self' 'unsafe-inline'"
+defaultCsp "'self' 'unsafe-inline'" allowStyle rules>> "style-src" lookup  ' => "'self' 'unsafe-inline'" Just
 ```
 
 #### `.def reportOnly ( CspPolicy -- CspPolicy ) ;`
@@ -1446,9 +1743,13 @@ CSRF double-submit protection. Cookie: kit-csrf. Form field: _csrf. Header: kit-
 
 ### Types
 
-#### `.data CsrfConfig .origin ( Maybe Str ) .checkOrigin Bool .secure Bool ;`
+#### `.data OriginPolicy | CheckSameOrigin | CheckTrustedOrigin Str | SkipOriginCheck ;`
 
-Configuration for CSRF protection: optional trusted origin, origin check flag, and Secure cookie flag.
+Origin verification policy for unsafe requests under CSRF protection.
+
+#### `.data CsrfConfig .originPolicy OriginPolicy .secure Bool ;`
+
+Configuration for CSRF protection: origin verification policy and Secure cookie flag.
 
 ### Words
 
@@ -1470,18 +1771,19 @@ The cookie may travel over plain HTTP.
 
 #### `.def csrfToken ( Request -- ( Maybe Str ) ) ;`
 
-The token just issued, or the one the browser brought. Empty until CSRF middleware has seen the request.
+The token just issued, or the one the browser brought. Nothing until CSRF middleware has seen the request.
 
 ```ply
-"GET" "/" emptyMap "cookie" "kit-csrf=abc" insert "" requestOf csrfToken "" fromMaybe  ' => "abc"
+"GET" "/" emptyMap "cookie" "kit-csrf=abc" insert "" requestOf csrfToken  ' => "abc" Just
 ```
 
-#### `.def csrfField ( Request -- ( Html Unit ) ) ;`
+#### `.def csrfField ( Request -- ( Maybe ( Html Unit ) ) ) ;`
 
-The hidden _csrf input field. Value is empty until CSRF middleware has issued a token.
+Hidden _csrf input field when a CSRF token is present, or Nothing if CSRF middleware did not run.
 
 ```ply
-"GET" "/" emptyMap "" requestOf csrfField render "name=\"_csrf\"" contains  ' => true
+"GET" "/" emptyMap "" requestOf csrfField [ render ] map  ' => Nothing
+"GET" "/" emptyMap "cookie" "kit-csrf=tok" insert "" requestOf csrfField [ render "value=\"tok\"" contains ] map false fromMaybe  ' => true
 ```
 
 #### `.def csrfWith ( CsrfConfig -- ( Middleware s ) ) ;`
@@ -1538,16 +1840,37 @@ Sets early request handlers that run before state loading and routing on an App.
 
 ---
 
+## @plylang/kit/Route/Dispatch
+
+Request dispatch pipeline: earlyHandlers -> state -> route lookup -> middleware -> layouts -> page/endpoint.
+
+### Words
+
+#### `.def dispatch ( ( App s ) Request -- ( Task Response ) ) ;`
+
+Dispatches a Request through earlyHandlers, state, route lookup, middleware, and layouts.
+
+#### `.def toHandler ( ( App s ) -- ( Request -- ( Task Response ) ) ) ;`
+
+Converts an App into the request handler function a host calls for every request.
+
+---
+
 ## @plylang/kit/Route/Flow
 
-Monadic request pipelines for page loads (Task (LoadResult a)) and method actions (Task (Either ActionResult a)).
+Monadic and applicative request pipelines for page loads (Task (LoadResult a)) and method actions (Task (Either ActionResult a)).
 Short-circuits redirects and errors automatically so route handlers read top-to-bottom.
+Use parLoad2/parLoad3/parLoad4 to run independent queries concurrently without dummy carrier records.
 
 ### Words
 
 #### `.def loadOk ( a -- ( Task ( LoadResult a ) ) ) ;`
 
 Lifts a value into a succeeded 200 OK LoadResult Task.
+
+#### `.def loadStatus ( a Num -- ( Task ( LoadResult a ) ) ) ;`
+
+Lifts a value with an explicit HTTP status code into a LoadResult Task.
 
 #### `.def loadRedirect ( Str -- ( Task ( LoadResult a ) ) ) ;`
 
@@ -1556,6 +1879,14 @@ Returns a 303 redirect LoadResult Task for the given location.
 #### `.def loadError ( Num Str -- ( Task ( LoadResult a ) ) ) ;`
 
 Returns an error LoadResult Task with the given HTTP status code and message.
+
+#### `.def loadBadRequest ( Str -- ( Task ( LoadResult a ) ) ) ;`
+
+Returns a 400 Bad Request LoadResult Task with the given message.
+
+#### `.def loadUnauthorized ( Str -- ( Task ( LoadResult a ) ) ) ;`
+
+Returns a 401 Unauthorized LoadResult Task with the given message.
 
 #### `.def loadServerError ( -- ( Task ( LoadResult a ) ) ) ;`
 
@@ -1568,6 +1899,18 @@ Returns a 404 Not Found LoadResult Task with the given message.
 #### `.def loadForbidden ( Str -- ( Task ( LoadResult a ) ) ) ;`
 
 Returns a 403 Forbidden LoadResult Task with the given message.
+
+#### `.def loadOrRedirect ( ( Maybe a ) Str -- ( Task ( LoadResult a ) ) ) ;`
+
+Converts a Maybe into a LoadResult Task, redirecting when Nothing.
+
+#### `.def eitherToLoad ( ( Either e a ) ( e -- ( LoadResult a ) ) -- ( Task ( LoadResult a ) ) ) ;`
+
+Converts a pure Either into a LoadResult Task using a Left mapper quotation.
+
+#### `.def loadOrErrorWith ( ( Task ( Either e a ) ) ( e -- ( LoadResult a ) ) -- ( Task ( LoadResult a ) ) ) ;`
+
+Converts a Task Either into a LoadResult Task, preserving and mapping Left e via a quotation.
 
 #### `.def orHttpError ( ( Task ( Either e a ) ) Num Str -- ( Task ( LoadResult a ) ) ) ;`
 
@@ -1591,7 +1934,7 @@ Maps Left to 500 Internal Server Error and Right Nothing to a 404 error with the
 
 #### `.def thenLoad ( ( Task ( LoadResult a ) ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) ) ;`
 
-Chains a fallible page-load step, short-circuiting on LoadRedirect or LoadError.
+Chains a fallible page-load step, preserving non-200 status and short-circuiting on LoadRedirect or LoadError.
 
 #### `.def mapLoad ( ( Task ( LoadResult a ) ) ( a -- b ) -- ( Task ( LoadResult b ) ) ) ;`
 
@@ -1609,6 +1952,18 @@ Runs a fallible Task Either step, mapping Left to (status, message), and folds R
 
 Runs a fallible Task Either step, mapping Left to 500 Internal Server Error, and folds Right into the state.
 
+#### `.def parLoad2 ( ( Task ( LoadResult a ) ) ( Task ( LoadResult b ) ) ( a b -- c ) -- ( Task ( LoadResult c ) ) ) ;`
+
+Runs two independent LoadResult Tasks in parallel and combines their loaded values.
+
+#### `.def parLoad3 ( ( Task ( LoadResult a ) ) ( Task ( LoadResult b ) ) ( Task ( LoadResult c ) ) ( a b c -- d ) -- ( Task ( LoadResult d ) ) ) ;`
+
+Runs three independent LoadResult Tasks in parallel and combines their loaded values.
+
+#### `.def parLoad4 ( ( Task ( LoadResult a ) ) ( Task ( LoadResult b ) ) ( Task ( LoadResult c ) ) ( Task ( LoadResult d ) ) ( a b c d -- r ) -- ( Task ( LoadResult r ) ) ) ;`
+
+Runs four independent LoadResult Tasks in parallel and combines their loaded values.
+
 #### `.def actOk ( a -- ( Task ( Either ActionResult a ) ) ) ;`
 
 Lifts a value into a continuing method-action pipeline Task (Right).
@@ -1617,6 +1972,14 @@ Lifts a value into a continuing method-action pipeline Task (Right).
 
 Short-circuits a method-action pipeline with an ActionResult (Left).
 
+#### `.def actRespond ( Response -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Short-circuits a method-action pipeline with a Response.
+
+#### `.def actRender ( ( LoadResult PageView ) -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Short-circuits a method-action pipeline with a rendered PageView LoadResult.
+
 #### `.def actRedirect ( Str -- ( Task ( Either ActionResult a ) ) ) ;`
 
 Short-circuits a method-action pipeline with a 303 redirect Response.
@@ -1624,6 +1987,14 @@ Short-circuits a method-action pipeline with a 303 redirect Response.
 #### `.def actError ( Num Str -- ( Task ( Either ActionResult a ) ) ) ;`
 
 Short-circuits a method-action pipeline with an HTTP error Response.
+
+#### `.def actBadRequest ( Str -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Short-circuits a method-action pipeline with a 400 Bad Request Response.
+
+#### `.def actUnauthorized ( Str -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Short-circuits a method-action pipeline with a 401 Unauthorized Response.
 
 #### `.def actServerError ( -- ( Task ( Either ActionResult a ) ) ) ;`
 
@@ -1637,6 +2008,22 @@ Short-circuits a method-action pipeline with a 404 Not Found Response.
 
 Short-circuits a method-action pipeline with a 403 Forbidden Response.
 
+#### `.def actOrRedirect ( ( Maybe a ) Str -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Converts a Maybe into an action pipeline, redirecting when Nothing.
+
+#### `.def loadToAction ( ( Task ( LoadResult a ) ) -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Converts a LoadResult Task into an action pipeline, turning LoadRedirect/LoadError into short-circuits.
+
+#### `.def actOrErrorWith ( ( Task ( Either e a ) ) ( e -- ActionResult ) -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Converts a Task Either into an action pipeline, mapping Left e synchronously into an ActionResult.
+
+#### `.def actOrRecover ( ( Task ( Either e a ) ) ( e -- ( Task ActionResult ) ) -- ( Task ( Either ActionResult a ) ) ) ;`
+
+Converts a Task Either into an action pipeline, recovering Left e asynchronously into a Task ActionResult.
+
 #### `.def actOrError ( ( Task ( Either e a ) ) Num Str -- ( Task ( Either ActionResult a ) ) ) ;`
 
 Converts a Task Either into an action pipeline, mapping Left to an HTTP error ActionResult.
@@ -1644,6 +2031,14 @@ Converts a Task Either into an action pipeline, mapping Left to an HTTP error Ac
 #### `.def actOrServerError ( ( Task ( Either e a ) ) -- ( Task ( Either ActionResult a ) ) ) ;`
 
 Converts a Task Either into an action pipeline, mapping Left to 500 Internal Server Error.
+
+#### `.def actReadForm ( ( Context s ) -- ( Task ( Either ActionResult FormMap ) ) ) ;`
+
+Reads and parses a URL-encoded form body inside an action pipeline, returning 400 on body error.
+
+#### `.def actReadJson ( ( Context s ) -- ( Task ( Either ActionResult Json ) ) ) ;`
+
+Reads and parses a JSON body inside an action pipeline, returning 400 on parse error.
 
 #### `.def actRequireFound ( ( Maybe a ) Str -- ( Task ( Either ActionResult a ) ) ) ;`
 
@@ -1689,13 +2084,17 @@ What a page or layout loader returns. LoadOk draws the page; LoadRedirect and Lo
 
 ### Types
 
-#### `.data LoadResult a | LoadOk .value a .status Num | LoadRedirect .status Num .location Str | LoadError .status Num .message Str ;`
+#### `.data LoadResult a | LoadOk .value a .status Num | LoadRedirect .status RedirectStatus .location Str | LoadError .status Num .message Str ;`
 
-Outcome of a page or layout loader: loaded value with status, redirect, or HTTP error.
+Outcome of a page or layout loader: loaded value with status, typed redirect, or HTTP error.
 
 ### Instances
 
 - `Functor LoadResult`
+- `Apply LoadResult`
+- `Applicative LoadResult`
+- `Chain LoadResult`
+- `Monad LoadResult`
 
 ### Words
 
@@ -1707,9 +2106,9 @@ Wraps a loaded value with an explicit HTTP status code as LoadOk.
 
 Wraps a loaded value as a 200 OK LoadOk result.
 
-#### `.def redirectStatusResult ( Str Num -- ( LoadResult a ) ) ;`
+#### `.def redirectStatusResult ( Str RedirectStatus -- ( LoadResult a ) ) ;`
 
-Creates a LoadRedirect result with a location and status code (defaults to 303 if not a valid redirect code).
+Creates a LoadRedirect result with a location and typed RedirectStatus.
 
 #### `.def redirectResult ( Str -- ( LoadResult a ) ) ;`
 
@@ -1790,7 +2189,7 @@ Validates that a path is a safe local redirect target (starts with /, not //, an
 
 ## @plylang/kit/Static/Feed
 
-A robots.txt file, a sitemap, and an RSS 2.0 feed, as ordinary routes.
+A robots.txt file, a sitemap, and an RSS 2.0 feed, as ordinary endpoint routes.
 
 ### Types
 
@@ -1818,7 +2217,7 @@ Renders an XML sitemap document for an origin and list of relative paths.
 
 #### `.def robots ( -- ( Route s ) ) ;`
 
-Static route serving default robots.txt at /robots.txt.
+Route serving default robots.txt at /robots.txt.
 
 #### `.def robotsWith ( Str -- ( Route s ) ) ;`
 
@@ -1826,7 +2225,7 @@ Serves `/robots.txt` advertising `<origin>/sitemap.xml`.
 
 #### `.def sitemap ( Str ( Array Str ) -- ( Route s ) ) ;`
 
-Static route serving an XML sitemap at /sitemap.xml for an origin and list of paths.
+Route serving an XML sitemap at /sitemap.xml for an origin and list of paths.
 
 #### `.def feedItem ( Str Str -- FeedItem ) ;`
 
@@ -1920,7 +2319,7 @@ Sets the filename allow-predicate on a StaticConfig.
 
 #### `.def serveStatic ( StaticConfig -- ( Request -- ( Task ( Maybe Response ) ) ) ) ;`
 
-Early handler that serves static files under the configured prefix. Nothing when outside the prefix.
+Early handler that lazily serves static files under the configured prefix (GET/HEAD only).
 
 ---
 
@@ -1935,9 +2334,9 @@ Works uniformly for all typed routes (page, pageWith, pageFull).
 
 Output of prerendering static pages: rendered path-to-HTML map, visited route IDs, and skipped paths.
 
-#### `.data StaticManifest .files Str .pages ( Maybe ( Map Str Str ) ) ;`
+#### `.data StaticManifest .files ( Maybe Str ) .pages ( Maybe ( Map Str Str ) ) ;`
 
-What a build hands the worker. files is the asset prefix.
+What a build hands the worker. files is the optional asset prefix.
 pages is the prerendered static HTML map. Nothing means pages load live (as in wrangler dev).
 
 ### Words
@@ -1961,10 +2360,10 @@ No files and no prerendered pages.
 
 #### `.def withAssetPrefix ( StaticManifest Str -- StaticManifest ) ;`
 
-The asset prefix the worker serves. The worker does not open the directory.
+The asset prefix the worker serves. Empty string clears the prefix to Nothing.
 
 ```ply
-emptyManifest "/static" withAssetPrefix files>>  ' => "/static/"
+emptyManifest "/static" withAssetPrefix files>>  ' => "/static/" Just
 ```
 
 #### `.def withPrerenderedPages ( StaticManifest ( Map Str Str ) -- StaticManifest ) ;`
@@ -1980,7 +2379,7 @@ Skipped addresses stay live.
 
 ### Words
 
-#### `.def savePages ( ( App s ) Str -- ( Task ( Effect Unit ) ) ) ;`
+#### `.def savePages ( ( App s ) Str -- ( Task PrerenderResult ) ) ;`
 
 Renders every static page once via prerender and writes all 200 HTML documents under dir.
 
@@ -1993,9 +2392,13 @@ A missing file is an empty map, so every address stays live.
 
 ### Words
 
-#### `.foreign writeUtf8 ( Str Str -- Unit ) ;`
+#### `.def writeUtf8 ( Str Str -- ( Effect Unit ) ) ;`
 
-Synchronously writes a UTF-8 string to a file path on disk (creating parent directories as needed).
+Returns an Effect that writes a UTF-8 string to disk, creating parent directories as needed.
+
+#### `.def readUtf8 ( Str -- ( Effect ( Maybe Str ) ) ) ;`
+
+Returns an Effect that reads a UTF-8 file from disk, or Nothing if absent/unreadable.
 
 #### `.def savePrerenderMap ( Str PrerenderResult -- ( Effect Unit ) ) ;`
 
@@ -2004,4 +2407,82 @@ Writes the prerendered pages map to kit-data.json. Skipped addresses are not in 
 #### `.def loadPrerenderMap ( Str -- ( Effect ( Map Str Str ) ) ) ;`
 
 Loads the prerendered pages map from kit-data.json. A missing file yields an empty map.
+
+---
+
+## @plylang/kit/Http/Json/Decode
+
+Applicative, error-accumulating JSON decoders backed by Validation.
+Use lift2/lift3/lift4 to combine field decoders and collect all schema errors in one pass.
+
+### Types
+
+#### `.newtype JsonDecoder a = ( Json -- ( Validation ( Array Str ) a ) ) ;`
+
+A composable JSON decoder accumulating all decode errors left-to-right.
+
+### Instances
+
+- `Functor JsonDecoder`
+- `Apply JsonDecoder`
+- `Applicative JsonDecoder`
+- `Alt JsonDecoder`
+
+### Words
+
+#### `.def decodeJsonValidation ( Json ( JsonDecoder a ) -- ( Validation ( Array Str ) a ) ) ;`
+
+Runs a JsonDecoder on a Json value, returning Validation (Array Str) a.
+
+#### `.def decodeJson ( Json ( JsonDecoder a ) -- ( Either ( Array Str ) a ) ) ;`
+
+Runs a JsonDecoder on a Json value, returning Either (Array Str) a.
+
+#### `.def jSucceed ( a -- ( JsonDecoder a ) ) ;`
+
+Always succeeds with the given value, ignoring the JSON input.
+
+#### `.def jFail ( Str -- ( JsonDecoder a ) ) ;`
+
+Always fails with the given error message.
+
+#### `.def jRaw ( -- ( JsonDecoder Json ) ) ;`
+
+Returns the raw Json value unchanged.
+
+#### `.def jStr ( -- ( JsonDecoder Str ) ) ;`
+
+Decodes a JSON string.
+
+#### `.def jNonEmptyStr ( -- ( JsonDecoder Str ) ) ;`
+
+Decodes a non-empty JSON string.
+
+#### `.def jNum ( -- ( JsonDecoder Num ) ) ;`
+
+Decodes a JSON number.
+
+#### `.def jBool ( -- ( JsonDecoder Bool ) ) ;`
+
+Decodes a JSON boolean.
+
+#### `.def jBoolNum ( -- ( JsonDecoder Bool ) ) ;`
+
+Decodes a SQLite-style numeric boolean (0 = false, non-zero = true).
+
+#### `.def jField ( Str ( JsonDecoder a ) -- ( JsonDecoder a ) ) ;`
+
+Decodes a required property of a JSON object using the given decoder.
+
+#### `.def jOptField ( Str ( JsonDecoder a ) -- ( JsonDecoder ( Maybe a ) ) ) ;`
+
+Decodes an optional/nullable property of a JSON object. Absent or null yields Nothing; wrong types fail.
+
+#### `.def jArray ( ( JsonDecoder a ) -- ( JsonDecoder ( Array a ) ) ) ;`
+
+Decodes a JSON array, running the item decoder on each element and accumulating errors.
+
+#### `.def jAndThen ( ( JsonDecoder a ) ( a -- ( JsonDecoder b ) ) -- ( JsonDecoder b ) ) ;`
+
+Dependent JSON decoding (e.g., dispatch on a tag field). Short-circuits if the first decoder fails.
 

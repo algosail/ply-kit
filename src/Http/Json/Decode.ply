@@ -1,0 +1,200 @@
+'' Applicative, error-accumulating JSON decoders backed by Validation.
+'' Use lift2/lift3/lift4 to combine field decoders and collect all schema errors in one pass.
+
+.use "@plylang/prelude"
+  Functor Apply Applicative Alt concat equal not show map ap of alt fold append lift2 lift3
+;
+.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/either" Either Left Right ;
+.use "@plylang/either/Validation" Validation Invalid Valid invalid1 toEither mapInvalid lift4 ;
+.use "@plylang/strings" trim ;
+.use "Http/Json"
+  Json emptyJson putStr putNum putBool putNull atJson strOfJson numOfJson boolOfJson isNullJson
+  maybeArrayOfJson
+;
+
+'' A composable JSON decoder accumulating all decode errors left-to-right.
+..newtype JsonDecoder a = (Json -- (Validation (Array Str) a)) ;
+
+'' Runs a JsonDecoder on a Json value, returning Validation (Array Str) a.
+..def decodeJsonValidation ( Json ( JsonDecoder a ) -- ( Validation ( Array Str ) a ) )
+  JsonDecoder>> call
+;
+
+'' Runs a JsonDecoder on a Json value, returning Either (Array Str) a.
+..def decodeJson ( Json ( JsonDecoder a ) -- ( Either ( Array Str ) a ) )
+  decodeJsonValidation toEither
+;
+
+.def mapDecode ( Json ( JsonDecoder a ) ( a -- b ) -- ( Validation ( Array Str ) b ) )
+  [ decodeJsonValidation ] dip map
+;
+
+.impl Functor JsonDecoder
+  .map [ [ mapDecode ] cons cons JsonDecoder ]
+;
+
+.def apDecode ( Json ( JsonDecoder a ) ( JsonDecoder ( a -- b ) ) -- ( Validation ( Array Str ) b ) )
+  [ over ] dip decodeJsonValidation [ decodeJsonValidation ] dip ap
+;
+
+.impl Apply JsonDecoder
+  .ap [ [ apDecode ] cons cons JsonDecoder ]
+;
+
+.def succeedDecode ( Json a -- ( Validation ( Array Str ) a ) ) nip Valid ;
+
+.impl Applicative JsonDecoder
+  .of [ [ succeedDecode ] cons JsonDecoder ]
+;
+
+.def altDecode ( Json ( JsonDecoder a ) ( JsonDecoder a ) -- ( Validation ( Array Str ) a ) )
+  [ over ] dip decodeJsonValidation [ decodeJsonValidation ] dip alt
+;
+
+.impl Alt JsonDecoder
+  .alt [ [ altDecode ] cons cons JsonDecoder ]
+;
+
+'' Always succeeds with the given value, ignoring the JSON input.
+..def jSucceed ( a -- ( JsonDecoder a ) ) of ;
+
+'' Always fails with the given error message.
+..def jFail ( Str -- ( JsonDecoder a ) ) [ nip invalid1 ] cons JsonDecoder ;
+
+'' Returns the raw Json value unchanged.
+..def jRaw ( -- ( JsonDecoder Json ) ) [ Valid ] JsonDecoder ;
+
+.def expectStr ( Json -- ( Validation ( Array Str ) Str ) )
+  strOfJson
+  [ Just -> Just>> Valid,
+    Nothing -> drop "expected string" invalid1 ] call
+;
+
+'' Decodes a JSON string.
+..def jStr ( -- ( JsonDecoder Str ) ) [ expectStr ] JsonDecoder ;
+
+.def expectNonEmptyStr ( Json -- ( Validation ( Array Str ) Str ) )
+  expectStr
+  [ Valid ->
+      Valid>> dup "" equal
+      [ drop "expected non-empty string" invalid1 ]
+      [ Valid ]
+      if,
+    Invalid -> ] call
+;
+
+'' Decodes a non-empty JSON string.
+..def jNonEmptyStr ( -- ( JsonDecoder Str ) ) [ expectNonEmptyStr ] JsonDecoder ;
+
+.def expectNum ( Json -- ( Validation ( Array Str ) Num ) )
+  numOfJson
+  [ Just -> Just>> Valid,
+    Nothing -> drop "expected number" invalid1 ] call
+;
+
+'' Decodes a JSON number.
+..def jNum ( -- ( JsonDecoder Num ) ) [ expectNum ] JsonDecoder ;
+
+.def expectBool ( Json -- ( Validation ( Array Str ) Bool ) )
+  boolOfJson
+  [ Just -> Just>> Valid,
+    Nothing -> drop "expected boolean" invalid1 ] call
+;
+
+'' Decodes a JSON boolean.
+..def jBool ( -- ( JsonDecoder Bool ) ) [ expectBool ] JsonDecoder ;
+
+'' Decodes a SQLite-style numeric boolean (0 = false, non-zero = true).
+..def jBoolNum ( -- ( JsonDecoder Bool ) ) jNum [ 0 equal not ] map ;
+
+.def prefixErr ( Str Str -- Str ) ": " concat swap concat ;
+
+.def prefixErrs ( ( Array Str ) Str -- ( Array Str ) ) [ prefixErr ] cons map ;
+
+.def fieldDecode ( Json Str ( JsonDecoder a ) -- ( Validation ( Array Str ) a ) )
+  [ tuck atJson ] dip swap
+  [ Just ->
+      Just>> swap decodeJsonValidation
+      swap [ prefixErrs ] cons mapInvalid,
+    Nothing -> drop2 "missing field: " swap concat invalid1 ] call
+;
+
+'' Decodes a required property of a JSON object using the given decoder.
+..def jField ( Str ( JsonDecoder a ) -- ( JsonDecoder a ) )
+  [ fieldDecode ] cons cons JsonDecoder
+;
+
+.def optFieldDecode ( Json Str ( JsonDecoder a ) -- ( Validation ( Array Str ) ( Maybe a ) ) )
+  [ tuck atJson ] dip swap
+  [ Just ->
+      Just>> dup isNullJson
+      [ drop2 drop Nothing Valid ]
+      [ swap decodeJsonValidation [ Just ] map
+        swap [ prefixErrs ] cons mapInvalid ]
+      if,
+    Nothing -> drop2 drop Nothing Valid ] call
+;
+
+'' Decodes an optional/nullable property of a JSON object. Absent or null yields Nothing; wrong types fail.
+..def jOptField ( Str ( JsonDecoder a ) -- ( JsonDecoder ( Maybe a ) ) )
+  [ optFieldDecode ] cons cons JsonDecoder
+;
+
+.def stepArrItem ( ( Validation ( Array Str ) ( Array a ) ) Json ( JsonDecoder a ) -- ( Validation ( Array Str ) ( Array a ) ) )
+  decodeJsonValidation [ append ] lift2
+;
+
+.def decodeArrayItems ( Json ( JsonDecoder a ) -- ( Validation ( Array Str ) ( Array a ) ) )
+  [ maybeArrayOfJson ] dip swap
+  [ Just ->
+      Just>> <> Valid rot
+      [ stepArrItem ] cons fold,
+    Nothing -> drop2 "expected array" invalid1 ] call
+;
+
+'' Decodes a JSON array, running the item decoder on each element and accumulating errors.
+..def jArray ( ( JsonDecoder a ) -- ( JsonDecoder ( Array a ) ) )
+  [ decodeArrayItems ] cons JsonDecoder
+;
+
+.def stepAndThen ( Json ( JsonDecoder a ) ( a -- ( JsonDecoder b ) ) -- ( Validation ( Array Str ) b ) )
+  [ over swap decodeJsonValidation ] dip swap
+  [ Valid -> Valid>> swap call decodeJsonValidation,
+    Invalid -> nip nip Invalid>> Invalid ] call
+;
+
+'' Dependent JSON decoding (e.g., dispatch on a tag field). Short-circuits if the first decoder fails.
+..def jAndThen ( ( JsonDecoder a ) ( a -- ( JsonDecoder b ) ) -- ( JsonDecoder b ) )
+  [ stepAndThen ] cons cons JsonDecoder
+;
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+.data SampleRow .name Str .age Num .note (Maybe Str) ;
+
+.def sampleDecoder ( -- ( JsonDecoder SampleRow ) )
+  "name" jStr jField
+  "age" jNum jField
+  "note" jStr jOptField
+  [ SampleRow ] lift3
+;
+
+.test "jsonDecodeValidRow" < "Ada" 36 "hi" Just SampleRow Right >
+  emptyJson "name" "Ada" putStr "age" 36 putNum "note" "hi" putStr
+  sampleDecoder decodeJson
+;
+
+.test "jsonDecodeNullOptField" < "Ada" 36 Nothing SampleRow Right >
+  emptyJson "name" "Ada" putStr "age" 36 putNum "note" putNull
+  sampleDecoder decodeJson
+;
+
+.test "jsonDecodeAccumulatesAllMissing" < < "missing field: name" "missing field: age" > Left >
+  emptyJson sampleDecoder decodeJson
+;
+
+.test "jsonDecodeBadOptTypeFails" < < "note: expected string" > Left >
+  emptyJson "name" "Ada" putStr "age" 36 putNum "note" 99 putNum
+  sampleDecoder decodeJson
+;

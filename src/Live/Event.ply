@@ -5,7 +5,7 @@
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/strings" split stripPrefix ;
 .use "@plylang/arrays" head ;
-.use "Http/Json" Json emptyJson strJson numJson strFromJson insertJson ;
+.use "Http/Json" Json emptyJson strJson numJson strFromJson insertJson putMaybe ;
 
 '' A live event payload with required data and optional event type, id, and reconnect retry delay (ms).
 ..data LiveEvent
@@ -27,24 +27,14 @@
 '' Sets the client reconnect retry interval (in milliseconds) on a LiveEvent.
 ..def withRetry ( LiveEvent Num -- LiveEvent ) Just >>retry ;
 
-.def putText ( Json Str ( Maybe Str ) -- Json )
-  _ _ Just -> Just>> strJson insertJson,
-  _ _ Nothing -> drop2
-;
-
-.def putNum ( Json Str ( Maybe Num ) -- Json )
-  _ _ Just -> Just>> numJson insertJson,
-  _ _ Nothing -> drop2
-;
-
 .def withData ( LiveEvent -- Json ) data>> strJson emptyJson "data" rot insertJson ;
 
 '' The JSON text of one event. Absent event, id, and retry are omitted.
 ..def eventToJson ( LiveEvent -- Str )
   dup withData
-  over event>> "event" swap putText
-  over id>> "id" swap putText
-  swap retry>> "retry" swap putNum
+  over event>> "event" swap [ strJson ] putMaybe
+  over id>> "id" swap [ strJson ] putMaybe
+  swap retry>> "retry" swap [ numJson ] putMaybe
   strFromJson
 ;
 
@@ -57,7 +47,11 @@
 '' /live. The WebSocket broadcast channel answers here.
 ..def livePath ( -- Str ) "/live" ;
 
-.def hostOf ( Str -- Str ) "/" split head "" fromMaybe ;
+.def hostOf ( Str -- Str )
+  "/" split head "" fromMaybe
+  "?" split head "" fromMaybe
+  "#" split head "" fromMaybe
+;
 
 .def socketUrl ( Str Str -- Str ) hostOf concat livePath concat ;
 
@@ -77,3 +71,5 @@
 .example "liveUrl http" < "ws://127.0.0.1:9/live" > "http://127.0.0.1:9/notes/hello?x=1" liveUrl ;
 
 .example "liveUrl https" < "wss://kit.example/live" > "https://kit.example/a" liveUrl ;
+
+.test "liveUrl queryWithoutPath" < "wss://kit.example/live" > "https://kit.example?a=1" liveUrl ;

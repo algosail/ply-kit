@@ -3,8 +3,9 @@
 .use "@plylang/prelude" equal concat lt dec show map size ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/arrays" take last ;
-.use "@plylang/strings" split joinWith contains startsWith ;
+.use "@plylang/strings" split joinWith contains startsWith replaceAll ;
 .use "@plylang/map" emptyMap insert lookup ;
+..use "Http/Crypto" Secret secret ;
 .use "Http/Crypto" hmacSha256 timingEqual ;
 .use "Http/Request" Request requestOf requestCookies ;
 
@@ -29,7 +30,16 @@
 ;
 
 '' Creates a Cookie with Path=/, HttpOnly, Secure, and SameSite=lax.
-..def cookie ( Str Str -- Cookie ) "/" true true SameSiteLax Nothing Cookie ;
+..def cookie ( Str Str -- Cookie )
+  { .value
+    .name
+    "/" .path
+    true .httpOnly
+    true .secure
+    SameSiteLax .sameSite
+    Nothing .maxAge
+  } Cookie
+;
 
 '' Sets the Max-Age attribute (in seconds) on a Cookie.
 ..def withMaxAge ( Cookie Num -- Cookie ) Just >>maxAge ;
@@ -72,8 +82,8 @@
 
 .def flagText ( Str Bool Str -- Str ) unrot [ swap concat ] [ nip ] if ;
 
-'' HMAC-SHA-256 (subject-first: value, then secret). The value and the signature sit in one string, separated by a dot.
-..def signValue ( Str Str -- Str )
+'' HMAC-SHA-256 (subject-first: value, then Secret). The value and signature sit separated by a dot.
+..def signValue ( Str Secret -- Str )
   swap dup2 hmacSha256
   [ nip "." concat ] dip concat
 ;
@@ -85,7 +95,7 @@
   if
 ;
 
-.def verifyParts ( ( Array Str ) Str -- ( Maybe Str ) )
+.def verifyParts ( ( Array Str ) Secret -- ( Maybe Str ) )
   swap
   [ dup size dec take "." joinWith ] [ last "" fromMaybe ] bi
   [ swap over hmacSha256 ] dip
@@ -95,73 +105,66 @@
   if
 ;
 
-'' The value, when the signature is ours (subject-first: signed string, then secret). A broken one is empty.
-..def verifyValue ( Str Str -- ( Maybe Str ) )
+'' Verifies a signed string with a typed Secret. Returns Nothing on invalid or tampered signatures.
+..def verifyValue ( Str Secret -- ( Maybe Str ) )
   [ splitSigned ] dip
   swap
   [ Just -> Just>> swap verifyParts,
     Nothing -> drop2 Nothing ] call
 ;
 
-.example "kept" < "abc" > "abc" "secret" signValue "secret" verifyValue "" fromMaybe ;
+.example "kept" < "abc" Just > "abc" "secret" Secret signValue "secret" Secret verifyValue ;
 
-.example "other" < "" > "abc" "secret" signValue "other" verifyValue "" fromMaybe ;
+.example "other" < Nothing > "abc" "secret" Secret signValue "other" Secret verifyValue ;
 
-'' The same cookie, with the value signed by this secret.
-..def signedCookie ( Cookie Str -- Cookie ) over value>> swap signValue >>value ;
+'' The same cookie, with the value signed by this Secret.
+..def signedCookie ( Cookie Secret -- Cookie ) over value>> swap signValue >>value ;
 
 .example "signed" < true >
-  "sid" "abc" cookie "secret" signedCookie serializeCookie "HttpOnly" contains
+  "sid" "abc" cookie "secret" Secret signedCookie serializeCookie "HttpOnly" contains
 ;
 
-.def openedCookie ( ( Maybe Str ) Str -- ( Maybe Str ) )
+.def openedCookie ( ( Maybe Str ) Secret -- ( Maybe Str ) )
   Just _ -> [ Just>> ] dip verifyValue,
   Nothing _ -> drop2 Nothing
 ;
 
-'' The cookie of this name, synchronously verified with this secret.
-..def verifySignedCookie ( Request Str Str -- ( Maybe Str ) )
+'' Reads and synchronously verifies the named cookie with a typed Secret.
+..def verifySignedCookie ( Request Str Secret -- ( Maybe Str ) )
   [ [ requestCookies ] dip lookup ] dip openedCookie
 ;
 
 '' Builds a signed HttpOnly cookie: ( name value secret maxAgeSeconds secure -- Cookie ).
-..def issueSignedCookie ( Str Str Str Num Bool -- Cookie )
+..def issueSignedCookie ( Str Str Secret Num Bool -- Cookie )
   [ [ [ cookie ] dip swap ] dip withMaxAge ] dip
   [ ] [ allowHttpCookie ] if
   swap signedCookie
 ;
 
 .example "issueSignedCookieSecure" < true >
-  "sid" "u1" "sec" 3600 true issueSignedCookie serializeCookie "Max-Age=3600" contains
+  "sid" "u1" "sec" Secret 3600 true issueSignedCookie serializeCookie "Max-Age=3600" contains
 ;
 
-'' Reads and verifies a signed cookie, returning Nothing when the secret is empty.
-..def readSignedCookie ( Request Str Str -- ( Maybe Str ) )
-  dup "" equal
-  [ drop2 drop Nothing ]
-  [ verifySignedCookie ]
-  if
-;
-
-.example "readSignedCookieEmptySecret" < "" >
-  "GET" "https://kit.local/" emptyMap "cookie" "sid=u1.bad" insert "" requestOf
-  "sid" "" readSignedCookie "" fromMaybe
-;
-
-.example "readSignedCookieRoundTrip" < "u1" >
-  "sid" "u1" "sec" 3600 true issueSignedCookie value>>
+.example "verifySignedCookieRoundTrip" < "u1" Just >
+  "sid" "u1" "sec" Secret 3600 true issueSignedCookie value>>
   "sid=" swap concat
   emptyMap "cookie" rot insert
   "GET" "https://kit.local/" rot "" requestOf
-  "sid" "sec" readSignedCookie "" fromMaybe
+  "sid" "sec" Secret verifySignedCookie
 ;
 
-'' Serializes a Cookie into a Set-Cookie header value string.
+.def cleanCookiePart ( Str -- Str )
+  ";" "" replaceAll
+  "\r" "" replaceAll
+  "\n" "" replaceAll
+;
+
+'' Serializes a Cookie into a Set-Cookie header value string, stripping CR/LF and attribute-injection semicolons.
 ..def serializeCookie ( Cookie -- Str )
-  dup name>> "=" concat
-  over value>> concat
+  dup name>> cleanCookiePart "=" concat
+  over value>> cleanCookiePart concat
   "; Path=" concat
-  over path>> concat
+  over path>> cleanCookiePart concat
   over httpOnly>> "; HttpOnly" flagText
   over secure>> "; Secure" flagText
   "; SameSite=" concat
@@ -172,7 +175,12 @@
 ' --------------------------------------------------------------------------------------------------
 ' Checks
 '' A dot in the value stays part of the value.
-.test "dotted" < "a.b" > "a.b" "secret" signValue "secret" verifyValue "" fromMaybe ;
+.test "dotted" < "a.b" Just > "a.b" "secret" Secret signValue "secret" Secret verifyValue ;
 
 '' A changed byte does not verify it.
-.test "changed" < "" > "abc" "secret" signValue "x" concat "secret" verifyValue "" fromMaybe ;
+.test "changed" < Nothing > "abc" "secret" Secret signValue "x" concat "secret" Secret verifyValue ;
+
+'' Semicolons and newlines cannot inject extra Set-Cookie attributes.
+.test "cookieInjectionStripped" < false >
+  "sid" "val; Path=/evil\r\nSet-Cookie: a=b" cookie serializeCookie "; Path=/evil" contains
+;

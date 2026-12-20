@@ -144,7 +144,11 @@ describe("live WebSocket and SSE channels", () => {
 
     await withRunning(channelApp, async (base) => {
       const head = await fetch(`${base}/updates`, { method: "HEAD" })
-      assert.equal(head.status, 405)
+      assert.equal(head.status, 200)
+      assert.equal(await head.text(), "")
+
+      const post = await fetch(`${base}/updates`, { method: "POST" })
+      assert.equal(post.status, 405)
 
       const ordinary = await fetch(`${base}/live`)
       assert.equal(ordinary.status, 426)

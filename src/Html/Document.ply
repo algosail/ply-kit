@@ -1,10 +1,10 @@
 '' A document is a head and the rendered body.
-'' A HeadPatch field that is Replace replaces the one outside it. Keep leaves it unchanged.
+'' A HeadPatch field that is Replace replaces the one outside it; Append adds to lists; Keep leaves it unchanged.
 '' title is a Maybe. Nothing is a value: it clears the outer title.
 '' The style blocks and scripts come from the DOM walk in Html/Render.
 
 ..use "Html/Render" RenderedHtml renderHtml rawHtml ;
-.use "@plylang/prelude" concat equal map fold elem append ;
+.use "@plylang/prelude" Semigroup Monoid concat equal map fold elem append ;
 .use "@plylang/maybe" Maybe Just Nothing ;
 .use "@plylang/strings" replaceAll contains ;
 .use "@plylang/map" Map emptyMap insert foldWithKey ;
@@ -12,33 +12,46 @@
 .use "Http/Context" Context ;
 .use "Html/Render" importMapText ;
 
-'' Resolved document head metadata: title, meta tags, link tags, lang, and dir.
+'' Document text direction for the `<html dir="...">` attribute.
+..data TextDir | DirLtr | DirRtl | DirAuto ;
+
+.def textDirAttr ( TextDir -- Str )
+  DirLtr -> drop "ltr",
+  DirRtl -> drop "rtl",
+  DirAuto -> drop "auto"
+;
+
+'' Resolved document head metadata: title, meta tags, link tags, lang, and optional dir.
 ..data Head
   .title (Maybe Str)
   .meta (Array (Map Str Str))
   .link (Array (Map Str Str))
   .lang Str
-  .dir Str
+  .dir (Maybe TextDir)
 ;
 
-'' Partial field update: Keep leaves the outer value unchanged; Replace overrides it.
+'' Partial scalar field update: Keep leaves the outer value unchanged; Replace overrides it.
 ..data FieldUpdate a | Keep | Replace a ;
 
-'' Partial update to a document Head; each field either keeps or replaces the outer value.
+'' Partial list field update: Keep leaves the list unchanged; Replace overrides it; Append adds items.
+..data ListUpdate a | KeepList | ReplaceList (Array a) | AppendList (Array a) ;
+
+'' Partial update to a document Head; scalar fields keep/replace, list fields keep/replace/append.
 ..data HeadPatch
   .title (FieldUpdate (Maybe Str))
-  .meta (FieldUpdate (Array (Map Str Str)))
-  .link (FieldUpdate (Array (Map Str Str)))
+  .meta (ListUpdate (Map Str Str))
+  .link (ListUpdate (Map Str Str))
   .lang (FieldUpdate Str)
-  .dir (FieldUpdate Str)
+  .dir (FieldUpdate (Maybe TextDir))
 ;
 
-'' Escapes &, <, >, and " for safe inclusion in HTML text and attribute values.
+'' Escapes &, <, >, ", and ' for safe inclusion in HTML text and attribute values.
 ..def escapeText ( Str -- Str )
   "&" "&amp;" replaceAll
   "<" "&lt;" replaceAll
   ">" "&gt;" replaceAll
   "\"" "&quot;" replaceAll
+  "'" "&#39;" replaceAll
 ;
 
 .def attrText ( Str Str -- Str )
@@ -65,11 +78,9 @@
   Nothing -> drop ""
 ;
 
-.def dirText ( Str -- Str )
-  dup "" equal
-  [ drop "" ]
-  [ escapeText " dir=\"" swap concat "\"" concat ]
-  if
+.def dirText ( ( Maybe TextDir ) -- Str )
+  Just -> Just>> textDirAttr " dir=\"" swap concat "\"" concat,
+  Nothing -> drop ""
 ;
 
 .def htmlOpen ( Head -- Str )
@@ -90,7 +101,6 @@
   "</head>" concat
 ;
 
-'' One module tag. An empty address adds nothing.
 .def scriptTag ( Str -- Str )
   dup "" equal
   [ drop "" ]
@@ -98,7 +108,6 @@
   if
 ;
 
-'' One address, once. An empty address adds nothing.
 .def addScript ( ( Array Str ) Str -- ( Array Str ) )
   dup "" equal
   [ drop ]
@@ -110,7 +119,6 @@
 
 .def scriptTags ( ( Array Str ) -- Str ) [ scriptTag ] map "" [ concat ] fold ;
 
-'' The body sits in kit-root. The scripts the walk gathered follow that root.
 .def closedBody ( Str ( Array Str ) -- Str )
   scriptTags
   swap "<body><div id=\"kit-root\">" swap concat "</div>" concat
@@ -130,21 +138,35 @@
   "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" contains
 ;
 
-'' Language is en. Title and direction are empty.
-..def defaultHead ( -- Head ) Nothing <> <> "en" "" Head ;
+'' Language is en. Title and direction are absent.
+..def defaultHead ( -- Head )
+  { Nothing .title
+    <> .meta
+    <> .link
+    "en" .lang
+    Nothing .dir
+  } Head
+;
 
 .def placed ( a ( FieldUpdate a ) -- a )
   _ Replace -> nip Replace>>,
   _ Keep -> drop
 ;
 
-'' Applies a HeadPatch onto a Head, replacing only fields marked Replace.
+.def placedList ( ( Array a ) ( ListUpdate a ) -- ( Array a ) )
+  _ ReplaceList -> nip ReplaceList>>,
+  _ AppendList -> AppendList>> concat,
+  _ KeepList -> drop
+;
+
+'' Applies a HeadPatch onto a Head.
 ..def applyHeadPatch ( Head HeadPatch -- Head )
-  over title>> over title>> placed rot swap >>title swap
-  over meta>> over meta>> placed rot swap >>meta swap
-  over link>> over link>> placed rot swap >>link swap
-  over lang>> over lang>> placed rot swap >>lang swap
-  over dir>> over dir>> placed rot swap >>dir nip
+  { dup2 [ title>> ] [ title>> ] bis placed .title
+    dup2 [ meta>> ] [ meta>> ] bis placedList .meta
+    dup2 [ link>> ] [ link>> ] bis placedList .link
+    dup2 [ lang>> ] [ lang>> ] bis placed .lang
+    [ dir>> ] [ dir>> ] bis placed .dir
+  } Head
 ;
 
 .def mergeUpdate ( ( FieldUpdate a ) ( FieldUpdate a ) -- ( FieldUpdate a ) )
@@ -152,13 +174,30 @@
   _ Keep -> drop
 ;
 
-'' Combines two patches. Replace fields in the second patch override the first.
+.def mergeListUpdate ( ( ListUpdate a ) ( ListUpdate a ) -- ( ListUpdate a ) )
+  _ ReplaceList -> nip,
+  _ KeepList -> drop,
+  KeepList AppendList -> nip,
+  ReplaceList AppendList -> [ ReplaceList>> ] [ AppendList>> ] bis concat ReplaceList,
+  AppendList AppendList -> [ AppendList>> ] [ AppendList>> ] bis concat AppendList
+;
+
+'' Combines two patches. Replace overrides; Append concatenates onto outer lists.
 ..def mergePatch ( HeadPatch HeadPatch -- HeadPatch )
-  over title>> over title>> mergeUpdate rot swap >>title swap
-  over meta>> over meta>> mergeUpdate rot swap >>meta swap
-  over link>> over link>> mergeUpdate rot swap >>link swap
-  over lang>> over lang>> mergeUpdate rot swap >>lang swap
-  over dir>> over dir>> mergeUpdate rot swap >>dir nip
+  { dup2 [ title>> ] [ title>> ] bis mergeUpdate .title
+    dup2 [ meta>> ] [ meta>> ] bis mergeListUpdate .meta
+    dup2 [ link>> ] [ link>> ] bis mergeListUpdate .link
+    dup2 [ lang>> ] [ lang>> ] bis mergeUpdate .lang
+    [ dir>> ] [ dir>> ] bis mergeUpdate .dir
+  } HeadPatch
+;
+
+.impl Semigroup HeadPatch
+  .concat mergePatch
+;
+
+.impl Monoid HeadPatch
+  .empty emptyPatch
 ;
 
 .example "mergedOverride" < true >
@@ -167,28 +206,33 @@
 ;
 
 '' Returns a HeadPatch that keeps every head field unchanged.
-..def emptyPatch ( -- HeadPatch ) Keep Keep Keep Keep Keep HeadPatch ;
+..def emptyPatch ( -- HeadPatch )
+  { Keep .title KeepList .meta KeepList .link Keep .lang Keep .dir } HeadPatch
+;
 
 '' Context-ignoring head builder that returns an empty HeadPatch.
 ..def noHead ( ( Context s ) -- HeadPatch ) drop emptyPatch ;
 
 '' Builds a HeadPatch that sets the document title.
-..def headTitle ( Str -- HeadPatch ) Just Replace Keep Keep Keep Keep HeadPatch ;
+..def headTitle ( Str -- HeadPatch ) emptyPatch swap Just Replace >>title ;
 
 .example "escapedTitle" < true >
   defaultHead "A < B" headTitle applyHeadPatch "" rawHtml renderDocument
   "<title>A &lt; B</title>" contains
 ;
 
-'' Title, meta, and links. Language and direction stay as they were.
+'' Title, meta, and links (replacing outer lists). Language and direction stay as they were.
 ..def headWith ( Str ( Array ( Map Str Str ) ) ( Array ( Map Str Str ) ) -- HeadPatch )
-  [ Replace ] dip Replace
-  [ Just Replace ] dip2
-  Keep Keep HeadPatch
+  { ReplaceList .link
+    ReplaceList .meta
+    Just Replace .title
+    Keep .lang
+    Keep .dir
+  } HeadPatch
 ;
 
 '' Builds a HeadPatch that clears any outer document title.
-..def clearHeadTitle ( -- HeadPatch ) Nothing Replace Keep Keep Keep Keep HeadPatch ;
+..def clearHeadTitle ( -- HeadPatch ) emptyPatch Nothing Replace >>title ;
 
 .example "cleared" < false >
   defaultHead "Outer" headTitle applyHeadPatch clearHeadTitle applyHeadPatch "" rawHtml renderDocument
@@ -196,28 +240,36 @@
 ;
 
 '' Builds a HeadPatch that replaces the document's `<meta>` tags.
-..def headMetas ( ( Array ( Map Str Str ) ) -- HeadPatch )
-  Keep swap Replace Keep Keep Keep HeadPatch
-;
+..def headMetas ( ( Array ( Map Str Str ) ) -- HeadPatch ) emptyPatch swap ReplaceList >>meta ;
+
+'' Builds a HeadPatch that appends `<meta>` tags onto existing outer tags.
+..def appendMetas ( ( Array ( Map Str Str ) ) -- HeadPatch ) emptyPatch swap AppendList >>meta ;
+
+'' Builds a HeadPatch that appends a single `<meta>` tag onto existing outer tags.
+..def appendMeta ( ( Map Str Str ) -- HeadPatch ) <> swap append appendMetas ;
 
 '' Builds a HeadPatch that replaces the document's `<link>` tags.
-..def headLinks ( ( Array ( Map Str Str ) ) -- HeadPatch )
-  [ Keep Keep ] dip Replace Keep Keep HeadPatch
-;
+..def headLinks ( ( Array ( Map Str Str ) ) -- HeadPatch ) emptyPatch swap ReplaceList >>link ;
+
+'' Builds a HeadPatch that appends `<link>` tags onto existing outer tags.
+..def appendLinks ( ( Array ( Map Str Str ) ) -- HeadPatch ) emptyPatch swap AppendList >>link ;
+
+'' Builds a HeadPatch that appends a single `<link>` tag onto existing outer tags.
+..def appendLink ( ( Map Str Str ) -- HeadPatch ) <> swap append appendLinks ;
 
 '' Builds a HeadPatch that sets the `<html lang="...">` attribute.
-..def htmlLang ( Str -- HeadPatch ) [ Keep Keep Keep ] dip Replace Keep HeadPatch ;
+..def htmlLang ( Str -- HeadPatch ) emptyPatch swap Replace >>lang ;
 
 .example "french" < true >
-  defaultHead "fr" htmlLang applyHeadPatch "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument
+  defaultHead "fr" htmlLang applyHeadPatch DirRtl htmlDir applyHeadPatch "" rawHtml renderDocument
   "lang=\"fr\"" contains
 ;
 
-'' Builds a HeadPatch that sets the `<html dir="...">` attribute.
-..def htmlDir ( Str -- HeadPatch ) [ Keep Keep Keep Keep ] dip Replace HeadPatch ;
+'' Builds a HeadPatch that sets the `<html dir="...">` attribute using a typed TextDir.
+..def htmlDir ( TextDir -- HeadPatch ) emptyPatch swap Just Replace >>dir ;
 
 .example "rightward" < true >
-  defaultHead "rtl" htmlDir applyHeadPatch "" rawHtml renderDocument
+  defaultHead DirRtl htmlDir applyHeadPatch "" rawHtml renderDocument
   " dir=\"rtl\"" contains
 ;
 
@@ -247,19 +299,16 @@
 
 .def sheet ( -- ( Array ( Map Str Str ) ) ) < "/static/styles.css" stylesheet > ;
 
-'' Title, meta, and links travel as one patch.
 .test "headed" < true >
   defaultHead "Quire" described sheet headWith applyHeadPatch "" rawHtml renderDocument
   "<title>Quire</title>" contains
 ;
 
-'' The title is escaped. The body is already markup.
 .test "escaped" < true >
   defaultHead "A < B" headTitle applyHeadPatch "<p>hi</p>" rawHtml renderDocument
   "<p>hi</p>" contains
 ;
 
-'' An inner title replaces the outer one.
 .test "replaced" < true >
   defaultHead "Outer" headTitle applyHeadPatch "Inner" headTitle applyHeadPatch "" rawHtml renderDocument
   "<title>Inner</title>" contains
@@ -270,20 +319,26 @@
   "Outer" contains
 ;
 
-'' A field that is not set stays.
 .test "kept" < true >
   defaultHead "Outer" headTitle applyHeadPatch "fr" htmlLang applyHeadPatch "" rawHtml renderDocument
   "<title>Outer</title>" contains
 ;
 
-'' Merging patches combines independent fields and lets the right patch win on overlap.
 .test "mergedPatch" < true >
   defaultHead "Quire" headTitle "ru" htmlLang mergePatch applyHeadPatch "" rawHtml renderDocument
   dup "<title>Quire</title>" contains swap "lang=\"ru\"" contains
   [ ] [ drop false ] if
 ;
 
-'' A meta list replaces the list outside it.
+.test "appendMetaPreservesOuter" < true >
+  defaultHead
+  credited headMetas
+  "description" "Hi" metaTag appendMeta
+  mergePatch applyHeadPatch "" rawHtml renderDocument
+  dup "author" contains swap "description" contains
+  [ ] [ drop false ] if
+;
+
 .test "noted" < true >
   defaultHead credited headMetas applyHeadPatch described headMetas applyHeadPatch "" rawHtml renderDocument
   "name=\"description\"" contains
@@ -306,42 +361,34 @@
 
 .test "rooted" < true > defaultHead "" rawHtml renderDocument "id=\"kit-root\"" contains ;
 
-'' The document carries the one runtime, after the root.
 .test "scripted" < true >
   defaultHead span "2" text renderHtml renderDocument
   "</div><script type=\"module\" src=\"/_kit/pkg/kit/dist/Client/Hydrate.js\"></script></body>" contains
 ;
 
-'' A module this page does not use is not a script.
 .test "onlyUsed" < false >
   defaultHead span "2" text renderHtml renderDocument "Ping.js" contains
 ;
 
-'' The runtime is one script tag.
 .test "bothUsed" < false >
   defaultHead div renderHtml renderDocument
   "<script type=\"module\" src=\"/_kit/pkg/kit/dist/Client/Hydrate.js\"></script><script" contains
 ;
 
-'' Every document loads the kit runtime.
 .test "quietIsle" < true > defaultHead span renderHtml renderDocument "Hydrate.js" contains ;
 
-'' The island module is not a second script tag.
 .test "sharedIsle" < false >
   defaultHead div renderHtml renderDocument
   "<script type=\"module\" src=\"/_kit/app/dist/Client/Navigate.js\"></script><script" contains
 ;
 
-'' The runtime is the kit module.
 .test "publicHref" < true >
   defaultHead span renderHtml renderDocument
   "src=\"/_kit/pkg/kit/dist/Client/Hydrate.js\"" contains
 ;
 
-'' The document does not print a disk path.
 .test "outsideRoot" < false > defaultHead span renderHtml renderDocument "/Users/" contains ;
 
-'' A page with no island still carries the runtime.
 .test "unscripted" < true >
   defaultHead "<p>hi</p>" rawHtml renderDocument
   "<script type=\"module\" src=\"/_kit/pkg/kit/dist/Client/Hydrate.js\"></script>" contains

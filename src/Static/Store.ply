@@ -1,18 +1,24 @@
 '' kit-data.json on disk. The worker does not import this module.
 '' A missing file is an empty map, so every address stays live.
 
-.use "@plylang/prelude" concat map fold ;
+.use "@plylang/prelude" concat map chain fold ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
+.use "@plylang/arrays" mapMaybe ;
 .use "@plylang/strings" stripSuffix ;
 .use "@plylang/map" Map Entry emptyMap toEntries fromEntries ;
 .use "@plylang/effect" Effect ;
 .use "Http/Json" Json emptyJson putStr strFromJson jsonFromStr entriesOfJson strOfJson ;
 .use "Static/Manifest" PrerenderResult prerenderManifestFile ;
 
-'' Synchronously writes a UTF-8 string to a file path on disk (creating parent directories as needed).
-..foreign writeUtf8 ( Str Str -- Unit ) ;
+.foreign rawWriteUtf8 ( Str Str -- Unit ) ;
 
-.foreign readUtf8 ( Str -- Str ) ;
+.foreign rawReadUtf8 ( Str -- ( Maybe Str ) ) ;
+
+'' Returns an Effect that writes a UTF-8 string to disk, creating parent directories as needed.
+..def writeUtf8 ( Str Str -- ( Effect Unit ) ) [ rawWriteUtf8 ] cons cons Effect ;
+
+'' Returns an Effect that reads a UTF-8 file from disk, or Nothing if absent/unreadable.
+..def readUtf8 ( Str -- ( Effect ( Maybe Str ) ) ) [ rawReadUtf8 ] cons Effect ;
 
 .def manifestPath ( Str -- Str )
   dup "/" stripSuffix swap fromMaybe "/" concat prerenderManifestFile concat
@@ -24,23 +30,27 @@
   toEntries emptyJson [ putEntry ] fold strFromJson
 ;
 
-.def decodeEntry ( ( Entry Str Json ) -- ( Entry Str Str ) )
-  Entry>> strOfJson "" fromMaybe Entry
+.def decodeEntry ( ( Entry Str Json ) -- ( Maybe ( Entry Str Str ) ) )
+  Entry>> strOfJson
+  [ Just -> Just>> Entry Just,
+    Nothing -> drop2 Nothing ] call
 ;
 
-.def recordMap ( Str -- ( Map Str Str ) )
-  jsonFromStr
-  [ Just -> Just>> entriesOfJson [ decodeEntry ] map fromEntries,
-    Nothing -> drop emptyMap ] call
+.def decodeJsonMap ( ( Maybe Json ) -- ( Map Str Str ) )
+  Just -> Just>> entriesOfJson [ decodeEntry ] mapMaybe fromEntries,
+  Nothing -> drop emptyMap
+;
+
+.def recordMap ( ( Maybe Str ) -- ( Map Str Str ) )
+  [ jsonFromStr ] chain decodeJsonMap
 ;
 
 '' Writes the prerendered pages map to kit-data.json. Skipped addresses are not in it.
 ..def savePrerenderMap ( Str PrerenderResult -- ( Effect Unit ) )
-  [ manifestPath ] dip pages>> recordText
-  [ writeUtf8 ] cons cons Effect
+  [ manifestPath ] dip pages>> recordText writeUtf8
 ;
 
 '' Loads the prerendered pages map from kit-data.json. A missing file yields an empty map.
 ..def loadPrerenderMap ( Str -- ( Effect ( Map Str Str ) ) )
-  [ manifestPath readUtf8 recordMap ] cons Effect
+  [ manifestPath rawReadUtf8 recordMap ] cons Effect
 ;

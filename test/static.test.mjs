@@ -150,7 +150,7 @@ describe("static prebuild, assets, and feeds", () => {
     const htmlApp = application(layout(wrapMain)([htmlHome, htmlNotes, htmlHeaded, htmlLive]))
 
     await withTempDir("kit-pages-", async (pagesDir) => {
-      perform(await wait(savePages(htmlApp, pagesDir)))
+      await wait(savePages(htmlApp, pagesDir))
       const homeFile = readFileSync(join(pagesDir, "index.html"), "utf8")
       const helloFile = readFileSync(join(pagesDir, "notes/hello/index.html"), "utf8")
       const headedFile = readFileSync(join(pagesDir, "headed/index.html"), "utf8")
@@ -241,6 +241,14 @@ describe("static prebuild, assets, and feeds", () => {
         assert.equal(climbed.status, 404)
         assert.equal((await climbed.text()).includes("The shelf file."), false)
 
+        const headFile = await fetch(`${base}/static/shelf.txt`, { method: "HEAD" })
+        assert.equal(headFile.status, 200)
+        assert.equal(await headFile.text(), "")
+
+        const postFile = await fetch(`${base}/static/shelf.txt`, { method: "POST" })
+        assert.equal(postFile.status, 405)
+        assert.equal(postFile.headers.get("allow"), "GET, HEAD")
+
         const home = await fetch(`${base}/`)
         assert.equal(home.status, 200)
         assert.match(await home.text(), /home/)
@@ -276,7 +284,7 @@ describe("static prebuild, assets, and feeds", () => {
       const res = await fetch(`${base}/feed.xml`)
       assert.equal(res.status, 200)
       assert.equal(feedSawPath, "/feed.xml")
-      assert.equal(res.headers.get("content-type"), "application/xml; charset=utf-8")
+      assert.equal(res.headers.get("content-type"), "application/rss+xml; charset=utf-8")
       const xml = await res.text()
       assert.match(xml, /<rss version="2.0"/)
       assert.match(xml, /<title>A &amp; B<\/title>/)

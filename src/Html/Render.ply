@@ -2,57 +2,51 @@
 '' The script list stays empty; Document adds the single hydration runtime script.
 
 .use "@plylang/prelude" concat equal map fold any ;
-.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/strings" replaceAll joinWith contains ;
 .use "@plylang/css" moduleStyleTags globalStyleTags ;
 .use "@plylang/dom" Html collectClasses ;
 .use "@plylang/dom/Core/Component" renderHtml .domRenderHtml ;
 .use "Http/Crypto" sha256Base64 ;
 
-.data Row .href Str .names (Array Str) .isGlobal Bool ;
+.data CssChunk
+  | GlobalCss Str
+  | ScopedCss .href Str .names (Array Str)
+;
 
 '' Rendered HTML body string paired with collected style markup and script URLs.
 ..data RenderedHtml .body Str .style Str .scripts (Array Str) ;
 
-.foreign kitMap ( -- Str ) ;
+.foreign kitMap ( -- ( Maybe Str ) ) ;
 
-.foreign styleRows ( -- ( Maybe ( Array Row ) ) ) ;
+.foreign styleRows ( -- ( Maybe ( Array CssChunk ) ) ) ;
 
-'' A "<" in a path would close the script. The six characters stay in the source, and JSON reads them back.
-.def mapBody ( -- Str ) kitMap "<" "\\u003c" replaceAll ;
+' A "<" in a path would close the script. The six characters stay in the source, and JSON reads them back.
+.def mapBody ( -- ( Maybe Str ) ) kitMap [ "<" "\\u003c" replaceAll ] map ;
 
-'' The dev import map. importMapCspSource hashes this same body.
-..def importMapText ( -- Str )
-  mapBody dup "" equal
-  [ drop "" ]
-  [ "<script type=\"importmap\">" swap concat "</script>" concat ]
-  if
+'' The dev import map script tag, or Nothing when the build wrote no map.
+..def importMapHtml ( -- ( Maybe Str ) )
+  mapBody [ "<script type=\"importmap\">" swap concat "</script>" concat ] map
 ;
 
-'' 'self' and the hash of that body. Empty when the build wrote no map.
-..def importMapCspSource ( -- Str )
-  mapBody dup "" equal
-  [ drop "" ]
-  [ sha256Base64 "'self' 'sha256-" swap concat "'" concat ]
-  if
+'' The dev import map script tag as a string (empty when absent).
+..def importMapText ( -- Str ) importMapHtml "" fromMaybe ;
+
+'' 'self' and the sha256 hash of the dev import map, or Nothing when the build wrote no map.
+..def importMapCspSource ( -- ( Maybe Str ) )
+  mapBody [ sha256Base64 "'self' 'sha256-" swap concat "'" concat ] map
 ;
 
 .def padded ( Str -- Str ) " " swap concat " " concat ;
 
-'' The name is one class in the worn list. The worn name sits above the class.
 .def nameIn ( Str Str -- Bool ) [ padded ] bia swap contains ;
-
-.def wanted ( Str Row -- Bool )
-  dup isGlobal>>
-  [ drop2 true ]
-  [ names>> swap [ nameIn ] cons any ]
-  if
-;
 
 .def hrefText ( Str -- Str )
   "&" "&amp;" replaceAll
-  "\"" "&quot;" replaceAll
   "<" "&lt;" replaceAll
+  ">" "&gt;" replaceAll
+  "\"" "&quot;" replaceAll
+  "'" "&#39;" replaceAll
 ;
 
 .def linkOf ( Str -- Str )
@@ -63,14 +57,17 @@
   "\">" concat
 ;
 
-.def keptLink ( Row Str -- Str )
-  swap tuck wanted
-  [ href>> linkOf ]
-  [ drop "" ]
-  if
+.def chunkLink ( CssChunk Str -- Str )
+  GlobalCss _ -> drop GlobalCss>> linkOf,
+  ScopedCss _ ->
+    [ ScopedCss>> ] dip
+    [ nameIn ] cons any
+    [ linkOf ]
+    [ drop "" ]
+    if
 ;
 
-.def linked ( ( Array Row ) Str -- Str ) [ keptLink ] cons map "" [ concat ] fold ;
+.def linked ( ( Array CssChunk ) Str -- Str ) [ chunkLink ] cons map "" [ concat ] fold ;
 
 .def styleLinks ( Str -- ( Maybe Str ) )
   styleRows
@@ -90,7 +87,6 @@
 
 .def scriptTags ( ( Array Str ) -- Str ) [ scriptTag ] map "" [ concat ] fold ;
 
-'' Links to the built chunks, or the module style tags in dev mode.
 .def chosenStyle ( Str ( Maybe Str ) -- Str )
   _ Nothing -> drop moduleStyleTags globalStyleTags concat,
   _ Just -> nip Just>>

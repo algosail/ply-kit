@@ -1,6 +1,6 @@
 {
   "name": "@plylang/kit",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "license": "MIT",
   "description": "Services and pages the server draws.",
   "type": "module",
@@ -30,16 +30,16 @@
   "dependencies": {
     "@plylang/arrays": "^3.0.0",
     "@plylang/css": "^3.0.0",
-    "@plylang/dom": "^3.0.0",
+    "@plylang/dom": "^3.2.0",
     "@plylang/effect": "^3.0.0",
-    "@plylang/either": "^3.0.0",
+    "@plylang/either": "^3.1.0",
     "@plylang/map": "^3.0.0",
     "@plylang/maybe": "^3.0.0",
     "@plylang/prelude": "^3.0.0",
-    "@plylang/reactive": "^3.0.0",
+    "@plylang/reactive": "^3.1.0",
     "@plylang/refs": "^3.0.0",
     "@plylang/strings": "^3.0.0",
-    "@plylang/task": "^3.0.0",
+    "@plylang/task": "^3.1.0",
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
@@ -102,6 +102,10 @@
       "ply": "./dist/Http/Json.d.ply",
       "import": "./dist/Http/Json.js"
     },
+    "./Http/Json/Decode": {
+      "ply": "./dist/Http/Json/Decode.d.ply",
+      "import": "./dist/Http/Json/Decode.js"
+    },
     "./Http/Request": {
       "ply": "./dist/Http/Request.d.ply",
       "import": "./dist/Http/Request.js"
@@ -137,6 +141,10 @@
     "./Route/App": {
       "ply": "./dist/Route/App.d.ply",
       "import": "./dist/Route/App.js"
+    },
+    "./Route/Dispatch": {
+      "ply": "./dist/Route/Dispatch.d.ply",
+      "import": "./dist/Route/Dispatch.js"
     },
     "./Route/Flow": {
       "ply": "./dist/Route/Flow.d.ply",

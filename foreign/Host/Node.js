@@ -122,7 +122,13 @@ function writeOpen(res, reply, stops) {
   const replay = typeof reply.replayBody === "string" ? reply.replayBody : ""
   if (replay !== "") writeChunk(replay)
   leave = attach(reply.channelId, writeChunk)
-  const heartbeat = reply.heartbeatMs
+  const rawHeartbeat = reply.heartbeatMs
+  const heartbeat =
+    rawHeartbeat != null && typeof rawHeartbeat === "object" && rawHeartbeat.$$tag === "Just"
+      ? rawHeartbeat.value
+      : typeof rawHeartbeat === "number"
+        ? rawHeartbeat
+        : 0
   if (typeof heartbeat === "number" && heartbeat > 0) {
     timer = setInterval(() => writeChunk(": ping\n\n"), heartbeat)
     if (typeof timer.unref === "function") timer.unref()

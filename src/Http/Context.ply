@@ -3,28 +3,30 @@
 '' On a worker that bound KIT_LIVE it is that object.
 '' env is the platform bindings. On Node the map is empty.
 
-.use "@plylang/maybe" Maybe fromMaybe ;
+.use "@plylang/prelude" chain ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/either" Either ;
+.use "@plylang/arrays" head ;
 .use "@plylang/map" Map emptyMap lookup ;
 .use "@plylang/task" Task ;
 .use "Http/Json" Json ;
 .use "Live/Channel" LiveBroker liveChannel ;
 .use "Http/Request"
-  Request Bindings methodOf urlOf pathOf queryOf requestHeaders requestCookies requestHeader
-  clientOf bindingsOf readText readJson readForm .readRequestForm
+  Request Bindings HttpMethod methodOf urlOf pathOf queryOf requestHeaders requestCookies
+  requestHeader clientOf bindingsOf readText readJson readForm
 ;
 
 '' Per-request context passed to route loaders, views, actions, and middleware.
 ..data Context s
-  .method Str
+  .method HttpMethod
   .url Str
   .path Str
   .params (Map Str Str)
-  .query (Map Str Str)
+  .query (Map Str (Array Str))
   .headers (Map Str Str)
   .cookies (Map Str Str)
   .request Request
-  .routeId Str
+  .routeId (Maybe Str)
   .state s
   .client (Maybe Str)
   .live LiveBroker
@@ -33,11 +35,43 @@
 
 '' Constructs a Context from a Request and initial application state.
 ..def contextOf ( Request s -- ( Context s ) )
-  [ [ [ methodOf ] [ urlOf ] [ pathOf ] tri emptyMap ] keep ] dip
-  [ [ [ queryOf ] [ requestHeaders ] [ requestCookies ] tri ] keep ] dip
-  over [ "" swap ] dip
-  [ clientOf ] [ bindingsOf liveChannel ] [ bindingsOf ] tri
-  Context
+  { .state
+    dup methodOf .method
+    dup urlOf .url
+    dup pathOf .path
+    emptyMap .params
+    dup queryOf .query
+    dup requestHeaders .headers
+    dup requestCookies .cookies
+    Nothing .routeId
+    dup clientOf .client
+    dup bindingsOf liveChannel .live
+    dup bindingsOf .env
+    .request
+  } Context
+;
+
+'' Replaces the typed state on a Context, allowing safe narrowing from Context s to Context t.
+..def withState ( ( Context s ) t -- ( Context t ) )
+  { .state
+    dup method>> .method
+    dup url>> .url
+    dup path>> .path
+    dup params>> .params
+    dup query>> .query
+    dup headers>> .headers
+    dup cookies>> .cookies
+    dup request>> .request
+    dup routeId>> .routeId
+    dup client>> .client
+    dup live>> .live
+    env>> .env
+  } Context
+;
+
+'' Maps a transformation over the typed state inside a Context.
+..def mapState ( ( Context s ) ( s -- t ) -- ( Context t ) )
+  [ dup state>> ] dip call withState
 ;
 
 '' Looks up a captured route parameter by name.
@@ -46,8 +80,15 @@
 '' Looks up a captured route parameter by name, falling back to a default string.
 ..def paramOr ( ( Context s ) Str Str -- Str ) [ param ] dip fromMaybe ;
 
-'' Looks up a URL query parameter by name.
-..def queryParam ( ( Context s ) Str -- ( Maybe Str ) ) [ query>> ] dip lookup ;
+'' Looks up the first value of a URL query parameter by name.
+..def queryParam ( ( Context s ) Str -- ( Maybe Str ) )
+  [ query>> ] dip lookup [ head ] chain
+;
+
+'' Looks up all values of a URL query parameter by name.
+..def queryParams ( ( Context s ) Str -- ( Array Str ) )
+  [ query>> ] dip lookup <> fromMaybe
+;
 
 '' Looks up a URL query parameter by name, falling back to a default string.
 ..def queryOr ( ( Context s ) Str Str -- Str ) [ queryParam ] dip fromMaybe ;
@@ -58,9 +99,9 @@
 '' Looks up a request cookie by name.
 ..def reqCookie ( ( Context s ) Str -- ( Maybe Str ) ) [ cookies>> ] dip lookup ;
 
-'' Reads and parses the request body as application/x-www-form-urlencoded fields.
-..def readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str Str ) ) ) )
-  request>> readRequestForm
+'' Reads and parses the request body as application/x-www-form-urlencoded multi-value fields.
+..def readBodyForm ( ( Context s ) -- ( Task ( Either Str ( Map Str ( Array Str ) ) ) ) )
+  request>> readForm
 ;
 
 '' Reads and parses the request body as JSON.

@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto"
 
-export function hmacSha256(secret, value) {
+export function rawHmacSha256(secret, value) {
   return createHmac("sha256", String(secret)).update(String(value)).digest("base64url")
 }
 
@@ -12,7 +12,7 @@ export function sha256Base64Url(text) {
   return createHash("sha256").update(String(text)).digest("base64url")
 }
 
-export function randomBytesBase64Url(size) {
+export function rawRandomBytesBase64Url(size) {
   return randomBytes(size).toString("base64url")
 }
 

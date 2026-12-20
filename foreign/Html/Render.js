@@ -3,7 +3,7 @@ import { Just, Nothing } from "@plylang/maybe"
 
 export function kitMap() {
   const map = globalThis.__kitMap
-  return typeof map === "string" ? map : ""
+  return typeof map === "string" && map !== "" ? Just(map) : Nothing
 }
 
 export function styleRows() {
@@ -12,10 +12,14 @@ export function styleRows() {
   const rows = []
   for (const row of list) {
     if (row == null || typeof row.href !== "string" || row.href === "") continue
-    const names = Array.isArray(row.names)
-      ? row.names.filter((name) => typeof name === "string" && name !== "")
-      : []
-    rows.push({ $$tag: "Row", href: row.href, names, isGlobal: row.isGlobal === true })
+    if (row.isGlobal === true) {
+      rows.push({ $$tag: "GlobalCss", value: row.href })
+    } else {
+      const names = Array.isArray(row.names)
+        ? row.names.filter((name) => typeof name === "string" && name !== "")
+        : []
+      rows.push({ $$tag: "ScopedCss", href: row.href, names })
+    }
   }
   return Just(rows)
 }

@@ -1,14 +1,17 @@
 '' Static asset directory configuration and serving. Node reads the directory; Workers use the asset prefix.
 
-.use "@plylang/prelude" concat equal notEqual of size all ;
+.use "@plylang/prelude" concat equal notEqual of map size all ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/strings" split stripPrefix endsWith toLower contains ;
 .use "@plylang/arrays" last ;
 .use "@plylang/map" Map emptyMap insert lookup ;
-.use "@plylang/task" Task ;
+.use "@plylang/effect" Effect ;
+.use "@plylang/task" Task fromEffect ;
 .use "Route/Pattern" decodeSegment ;
-.use "Http/Request" Request pathOf requestHeader ;
-.use "Http/Response" Bytes Response bodyBytes noContent withStatus withHeader errorResponse ;
+.use "Http/Request" Request HttpMethod HttpGet HttpHead methodOf pathOf requestHeader ;
+.use "Http/Response"
+  Bytes Response bodyBytes notModified withHeader errorResponse stripBody
+;
 
 '' Static file serving configuration: disk directory, URL prefix, cache-control function, and file filter.
 ..data StaticConfig
@@ -44,6 +47,10 @@
   [ statRead ]
   [ drop2 Nothing ]
   if
+;
+
+.def readStaticTask ( Str Str -- ( Task ( Maybe Read ) ) )
+  [ readStatic ] cons cons Effect fromEffect
 ;
 
 '' Default URL prefix for static assets.
@@ -123,7 +130,7 @@
   "cache-control" swap withHeader
 ;
 
-.def knownReply ( Str Str -- Response ) [ noContent 304 withStatus ] dip2 dressed ;
+.def knownReply ( Str Str -- Response ) [ notModified ] dip2 dressed ;
 
 .def freshReply ( Str Bytes Str Str -- Response ) [ bodyBytes ] dip2 dressed ;
 
@@ -140,31 +147,52 @@
   dup2 swap cache>> call [ nip mediaType ] dip
 ;
 
+.def maybeStripHead ( Response Request -- Response )
+  methodOf HttpHead equal
+  [ stripBody ]
+  [ ]
+  if
+;
+
 .def fileOk ( StaticConfig Str Request Read -- Response )
-  swap "if-none-match" requestHeader
-  [ [ nameInfo ] dip [ bytes>> ] [ etag>> ] bi rot ] dip
-  chooseFile
+  over [ swap "if-none-match" requestHeader
+    [ [ nameInfo ] dip [ bytes>> ] [ etag>> ] bi rot ] dip
+    chooseFile ] dip
+  maybeStripHead
 ;
 
 .def notOurs ( -- ( Task ( Maybe Response ) ) ) Nothing of ;
 
-.def ours ( Response -- ( Task ( Maybe Response ) ) ) Just of ;
+.def missedResp ( Str -- ( Maybe Response ) ) 404 swap errorResponse Just ;
 
-.def missed ( Str -- ( Task ( Maybe Response ) ) ) 404 swap errorResponse Just of ;
+.def methodNotAllowed ( -- ( Task ( Maybe Response ) ) )
+  405 "method" errorResponse "allow" "GET, HEAD" withHeader Just of
+;
 
-.def sentFile ( StaticConfig Str Request ( Maybe Read ) -- ( Task ( Maybe Response ) ) )
-  _ _ _ Just -> Just>> fileOk ours,
-  _ _ _ Nothing -> drop2 nip missed
+.def sentFile ( ( Maybe Read ) StaticConfig Str Request -- ( Maybe Response ) )
+  Just _ _ _ -> [ Just>> ] dip3 [ rot ] dip swap fileOk Just,
+  Nothing _ _ _ -> [ drop2 drop ] dip pathOf missedResp
 ;
 
 .def offered ( StaticConfig Str Request -- ( Task ( Maybe Response ) ) )
-  [ dup2 swap dir>> swap readStatic ] dip swap sentFile
+  [ dup2 swap dir>> swap readStaticTask unrot ] dip
+  [ sentFile ] cons cons cons map
+;
+
+.def isGetOrHead ( Request -- Bool )
+  methodOf dup HttpGet equal
+  [ drop true ]
+  [ HttpHead equal ]
+  if
 ;
 
 .def answerName ( Request StaticConfig Str -- ( Task ( Maybe Response ) ) )
-  dup2 swap serves>> call
-  [ rot offered ]
-  [ drop2 pathOf missed ]
+  pick isGetOrHead
+  [ dup2 swap serves>> call
+    [ rot offered ]
+    [ drop2 pathOf missedResp of ]
+    if ]
+  [ drop2 drop methodNotAllowed ]
   if
 ;
 
@@ -177,7 +205,7 @@
   over pathOf over base>> stripPrefix chosen
 ;
 
-'' Early handler that serves static files under the configured prefix. Nothing when outside the prefix.
+'' Early handler that lazily serves static files under the configured prefix (GET/HEAD only).
 ..def serveStatic ( StaticConfig -- ( Request -- ( Task ( Maybe Response ) ) ) )
   [ serveFile ] cons
 ;

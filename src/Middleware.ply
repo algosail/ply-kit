@@ -7,9 +7,10 @@
 .use "@plylang/task" Task ;
 .use "Http/Crypto" sha256Base64Url ;
 .use "Http/Context" Context ;
-.use "Http/Request" Request requestHeader ;
+.use "Http/Request" Request HttpMethod HttpGet HttpPost HttpHead HttpOptions methodName requestHeader ;
 .use "Http/Response"
-  Response TextResponse TextBody noContent withHeader redirectTo withStatus stripBody vary
+  Response ResponseBody TextBody PermanentRedirect noContent withHeader redirectTo withStatus
+  stripBody vary
 ;
 
 '' Wraps a request handler, transforming its context and/or response.
@@ -27,6 +28,18 @@
   [ [ stepBefore ] cons cons ] cons
 ;
 
+.def stepBeforeTask (
+  ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( ( Context s ) -- ( Task ( Context s ) ) )
+  -- ( Task Response )
+)
+  rot swap call swap chain
+;
+
+'' Runs an async context transformation before invoking the inner handler.
+..def beforeTask ( ( ( Context s ) -- ( Task ( Context s ) ) ) -- ( Middleware s ) )
+  [ [ stepBeforeTask ] cons cons ] cons
+;
+
 .def stepAfter (
   ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Response -- Response )
   -- ( Task Response )
@@ -37,6 +50,18 @@
 '' The response passes through this quotation on the way out.
 ..def after ( ( Response -- Response ) -- ( Middleware s ) )
   [ [ stepAfter ] cons cons ] cons
+;
+
+.def stepAfterTask (
+  ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Response -- ( Task Response ) )
+  -- ( Task Response )
+)
+  unrot call swap chain
+;
+
+'' Runs an async response transformation after the inner handler completes.
+..def afterTask ( ( Response -- ( Task Response ) ) -- ( Middleware s ) )
+  [ [ stepAfterTask ] cons cons ] cons
 ;
 
 .def stepAround (
@@ -54,6 +79,24 @@
 '' The handler under this middleware does not run.
 ..def shortCircuit ( ( ( Context s ) -- ( Task Response ) ) -- ( Middleware s ) )
   [ nip ] cons
+;
+
+.def finishGuardMw ( ( Maybe Response ) ( Context s ) ( ( Context s ) -- ( Task Response ) ) -- ( Task Response ) )
+  Just _ _ -> drop2 Just>> of,
+  Nothing _ _ -> [ drop ] dip2 call
+;
+
+.def stepGuardMw (
+  ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( ( Context s ) -- ( Task ( Maybe Response ) ) )
+  -- ( Task Response )
+)
+  [ over ] dip call
+  [ [ finishGuardMw ] cons cons ] dip swap chain
+;
+
+'' Runs an async guard before the handler. Just Response short-circuits; Nothing continues.
+..def guardMiddleware ( ( ( Context s ) -- ( Task ( Maybe Response ) ) ) -- ( Middleware s ) )
+  [ [ stepGuardMw ] cons cons ] cons
 ;
 
 .def applyMiddleware ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) ( Middleware s ) -- ( Task Response ) )
@@ -86,7 +129,11 @@
   [ bindWhen ] cons cons
 ;
 
-.def routeIs ( ( Context s ) Str -- Bool ) swap routeId>> equal ;
+.def routeIs ( ( Context s ) Str -- Bool )
+  swap routeId>>
+  [ Just -> Just>> equal,
+    Nothing -> drop2 false ] call
+;
 
 '' The middleware runs only for the route whose id is this string.
 ..def forRoute ( Str ( Middleware s ) -- ( Middleware s ) )
@@ -105,23 +152,47 @@
   [ applyStack ] cons
 ;
 
-.def dressCors ( Response -- Response )
-  "access-control-allow-origin" "*" withHeader
-  "access-control-allow-methods" "GET, POST, OPTIONS" withHeader
-  "access-control-allow-headers" "content-type" withHeader
+'' CORS middleware configuration.
+..data CorsConfig
+  .allowOrigin Str
+  .allowMethods (Array HttpMethod)
+  .allowHeaders (Array Str)
+  .allowCredentials Bool
 ;
 
-.def preflight ( -- Response ) noContent dressCors ;
+'' Default CORS configuration: *, GET/POST/OPTIONS, content-type, credentials false.
+..def defaultCors ( -- CorsConfig )
+  { "*" .allowOrigin
+    < HttpGet HttpPost HttpOptions > .allowMethods
+    < "content-type" > .allowHeaders
+    false .allowCredentials
+  } CorsConfig
+;
 
-.def corsNext ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) -- ( Task Response ) )
-  over method>> "OPTIONS" equal
-  [ drop2 preflight of ]
-  [ call [ dressCors ] map ]
+.def dressCorsWith ( Response CorsConfig -- Response )
+  dup [ allowOrigin>> "access-control-allow-origin" swap withHeader ] dip
+  dup [ allowMethods>> [ methodName ] map ", " joinWith "access-control-allow-methods" swap withHeader ] dip
+  dup [ allowHeaders>> ", " joinWith "access-control-allow-headers" swap withHeader ] dip
+  allowCredentials>>
+  [ "access-control-allow-credentials" "true" withHeader ]
+  [ ]
   if
 ;
 
+.def corsNextWith ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) CorsConfig -- ( Task Response ) )
+  pick method>> HttpOptions equal
+  [ [ drop2 ] dip noContent swap dressCorsWith of ]
+  [ [ call ] dip [ dressCorsWith ] cons map ]
+  if
+;
+
+'' Configurable CORS middleware handling OPTIONS preflight with 204.
+..def corsWith ( CorsConfig -- ( Middleware s ) )
+  [ [ corsNextWith ] cons cons ] cons
+;
+
 '' Any origin may call GET, POST, and OPTIONS. A preflight is 204.
-..def cors ( -- ( Middleware s ) ) [ [ corsNext ] cons ] ;
+..def cors ( -- ( Middleware s ) ) defaultCors corsWith ;
 
 .def endsSlash ( Str -- Bool ) "/" endsWith ;
 
@@ -146,7 +217,7 @@
 .def slashAway ( ( Context s ) -- ( Task Response ) )
   dup path>> respelled
   swap url>> searchOf concat
-  308 redirectTo of
+  PermanentRedirect redirectTo of
 ;
 
 .def slashNext ( ( Context s ) ( ( Context s ) -- ( Task Response ) ) Bool -- ( Task Response ) )
@@ -161,13 +232,12 @@
 
 .def contentSum ( Str -- Str ) sha256Base64Url ;
 
-'' The first 11 characters of the base64url SHA-256, quoted.
 .def tagQuote ( Str -- Str ) contentSum 0 11 slice "\"" swap concat "\"" concat ;
 
 .def asking ( ( Context s ) -- Bool )
-  method>> dup "GET" equal
+  method>> dup HttpGet equal
   [ drop true ]
-  [ "HEAD" equal ]
+  [ HttpHead equal ]
   if
 ;
 
@@ -182,14 +252,17 @@
   swap request>> "if-none-match" requestHeader swap sameText
 ;
 
+.def textBodyOf ( ResponseBody -- ( Maybe Str ) )
+  TextBody -> TextBody>> nip Just,
+  _ -> drop Nothing
+;
+
 '' A 200 text response carries the string an ETag is computed from.
 .def drawn ( Response -- ( Maybe Str ) )
-  TextResponse ->
-    TextResponse>> dup status>> 200 equal
-    [ body>> Just ]
-    [ drop Nothing ]
-    if,
-  _ -> drop Nothing
+  dup status>> 200 equal
+  [ body>> textBodyOf ]
+  [ drop Nothing ]
+  if
 ;
 
 .def withEtag ( Response Str -- Response ) "etag" swap withHeader ;
@@ -227,7 +300,6 @@
   swap dup drawn rot rot openTagged
 ;
 
-'' GET and HEAD are stamped. Every other method keeps the response.
 .def markedReply ( Response ( Context s ) -- ( Task Response ) )
   dup asking
   [ tagged ]

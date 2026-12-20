@@ -1,26 +1,40 @@
-'' Monadic request pipelines for page loads (Task (LoadResult a)) and method actions (Task (Either ActionResult a)).
+'' Monadic and applicative request pipelines for page loads (Task (LoadResult a)) and method actions (Task (Either ActionResult a)).
 '' Short-circuits redirects and errors automatically so route handlers read top-to-bottom.
+'' Use parLoad2/parLoad3/parLoad4 to run independent queries concurrently without dummy carrier records.
 
-.use "@plylang/prelude" map of chain add show concat ;
-.use "@plylang/maybe" Maybe Just Nothing ;
+.use "@plylang/prelude" map of chain lift2 lift3 add show concat equal ;
+.use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/either" Either Left Right ;
-.use "@plylang/task" Task ;
+.use "@plylang/either/Validation" lift4 ;
+.use "@plylang/task" Task par2 par3 par4 ;
 .use "Route/LoadResult"
-  LoadResult LoadOk LoadRedirect LoadError okResult redirectResult errorResult
+  LoadResult LoadOk LoadRedirect LoadError okResult statusResult redirectResult errorResult
 ;
-.use "Http/Response" redirect errorResponse statusOf bodyOf ;
-.use "Route" ActionResult Respond ;
+.use "Http/Response" Response redirect redirectTo errorResponse statusOf bodyOf redirectStatusCode ;
+.use "Http/Context" Context readBodyForm readBodyJson ;
+.use "Http/Form" FormMap ;
+.use "Http/Json" Json ;
+.use "Route" ActionResult Respond Render PageView ;
 
 ' --------------------------------------------------------------------------------------------------
 ' GET page-load pipeline: Task ( LoadResult a )
 '' Lifts a value into a succeeded 200 OK LoadResult Task.
 ..def loadOk ( a -- ( Task ( LoadResult a ) ) ) okResult of ;
 
+'' Lifts a value with an explicit HTTP status code into a LoadResult Task.
+..def loadStatus ( a Num -- ( Task ( LoadResult a ) ) ) statusResult of ;
+
 '' Returns a 303 redirect LoadResult Task for the given location.
 ..def loadRedirect ( Str -- ( Task ( LoadResult a ) ) ) redirectResult of ;
 
 '' Returns an error LoadResult Task with the given HTTP status code and message.
 ..def loadError ( Num Str -- ( Task ( LoadResult a ) ) ) errorResult of ;
+
+'' Returns a 400 Bad Request LoadResult Task with the given message.
+..def loadBadRequest ( Str -- ( Task ( LoadResult a ) ) ) 400 swap loadError ;
+
+'' Returns a 401 Unauthorized LoadResult Task with the given message.
+..def loadUnauthorized ( Str -- ( Task ( LoadResult a ) ) ) 401 swap loadError ;
 
 '' Returns a 500 Internal Server Error LoadResult Task.
 ..def loadServerError ( -- ( Task ( LoadResult a ) ) )
@@ -32,6 +46,25 @@
 
 '' Returns a 403 Forbidden LoadResult Task with the given message.
 ..def loadForbidden ( Str -- ( Task ( LoadResult a ) ) ) 403 swap loadError ;
+
+'' Converts a Maybe into a LoadResult Task, redirecting when Nothing.
+..def loadOrRedirect ( ( Maybe a ) Str -- ( Task ( LoadResult a ) ) )
+  swap
+  [ Just -> nip Just>> loadOk,
+    Nothing -> drop loadRedirect ] call
+;
+
+'' Converts a pure Either into a LoadResult Task using a Left mapper quotation.
+..def eitherToLoad ( ( Either e a ) ( e -- ( LoadResult a ) ) -- ( Task ( LoadResult a ) ) )
+  swap
+  [ Left -> Left>> swap call of,
+    Right -> nip Right>> loadOk ] call
+;
+
+'' Converts a Task Either into a LoadResult Task, preserving and mapping Left e via a quotation.
+..def loadOrErrorWith ( ( Task ( Either e a ) ) ( e -- ( LoadResult a ) ) -- ( Task ( LoadResult a ) ) )
+  [ swap [ Left -> Left>> swap call, Right -> nip Right>> okResult ] call ] cons map
+;
 
 .def eitherToLoaded ( ( Either e a ) Num Str -- ( LoadResult a ) )
   Left _ _ -> [ drop ] dip2 errorResult,
@@ -71,13 +104,25 @@
   [ 500 "Internal server error." ] dip orNotFound
 ;
 
+.def keepLoadStatus ( ( LoadResult b ) Num -- ( LoadResult b ) )
+  LoadOk _ ->
+    [ LoadOk>> ] dip
+    over 200 equal [ nip ] [ drop ] if
+    LoadOk,
+  LoadRedirect _ -> drop,
+  LoadError _ -> drop
+;
+
 .def stepLoaded ( ( LoadResult a ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) )
-  LoadOk _ -> [ LoadOk>> drop ] dip call,
+  LoadOk _ ->
+    [ LoadOk>> ] dip swap
+    [ call ] dip
+    [ keepLoadStatus ] cons map,
   LoadRedirect _ -> drop LoadRedirect>> LoadRedirect of,
   LoadError _ -> drop LoadError>> LoadError of
 ;
 
-'' Chains a fallible page-load step, short-circuiting on LoadRedirect or LoadError.
+'' Chains a fallible page-load step, preserving non-200 status and short-circuiting on LoadRedirect or LoadError.
 ..def thenLoad ( ( Task ( LoadResult a ) ) ( a -- ( Task ( LoadResult b ) ) ) -- ( Task ( LoadResult b ) ) )
   [ stepLoaded ] cons chain
 ;
@@ -88,7 +133,10 @@
 ;
 
 .def combineLoaded ( ( LoadResult b ) a ( a b -- c ) -- ( LoadResult c ) )
-  LoadOk _ _ -> [ LoadOk>> drop ] dip2 [ swap ] dip call okResult,
+  LoadOk _ _ ->
+    [ LoadOk>> ] dip2
+    [ rot ] dip call
+    swap LoadOk,
   LoadRedirect _ _ -> drop2 LoadRedirect>> LoadRedirect,
   LoadError _ _ -> drop2 LoadError>> LoadError
 ;
@@ -133,6 +181,39 @@
   [ 500 "Internal server error." ] dip withLoadEither
 ;
 
+'' Runs two independent LoadResult Tasks in parallel and combines their loaded values.
+..def parLoad2 (
+  ( Task ( LoadResult a ) )
+  ( Task ( LoadResult b ) )
+  ( a b -- c )
+  -- ( Task ( LoadResult c ) )
+)
+  [ lift2 ] cons par2
+;
+
+'' Runs three independent LoadResult Tasks in parallel and combines their loaded values.
+..def parLoad3 (
+  ( Task ( LoadResult a ) )
+  ( Task ( LoadResult b ) )
+  ( Task ( LoadResult c ) )
+  ( a b c -- d )
+  -- ( Task ( LoadResult d ) )
+)
+  [ lift3 ] cons par3
+;
+
+'' Runs four independent LoadResult Tasks in parallel and combines their loaded values.
+..def parLoad4 (
+  ( Task ( LoadResult a ) )
+  ( Task ( LoadResult b ) )
+  ( Task ( LoadResult c ) )
+  ( Task ( LoadResult d ) )
+  ( a b c d -- r )
+  -- ( Task ( LoadResult r ) )
+)
+  [ lift4 ] cons par4
+;
+
 ' --------------------------------------------------------------------------------------------------
 ' Method action pipeline: Task ( Either ActionResult a )
 '' Lifts a value into a continuing method-action pipeline Task (Right).
@@ -141,13 +222,25 @@
 '' Short-circuits a method-action pipeline with an ActionResult (Left).
 ..def actReturn ( ActionResult -- ( Task ( Either ActionResult a ) ) ) Left of ;
 
+'' Short-circuits a method-action pipeline with a Response.
+..def actRespond ( Response -- ( Task ( Either ActionResult a ) ) ) Respond actReturn ;
+
+'' Short-circuits a method-action pipeline with a rendered PageView LoadResult.
+..def actRender ( ( LoadResult PageView ) -- ( Task ( Either ActionResult a ) ) ) Render actReturn ;
+
 '' Short-circuits a method-action pipeline with a 303 redirect Response.
-..def actRedirect ( Str -- ( Task ( Either ActionResult a ) ) ) redirect Respond actReturn ;
+..def actRedirect ( Str -- ( Task ( Either ActionResult a ) ) ) redirect actRespond ;
 
 '' Short-circuits a method-action pipeline with an HTTP error Response.
 ..def actError ( Num Str -- ( Task ( Either ActionResult a ) ) )
-  errorResponse Respond actReturn
+  errorResponse actRespond
 ;
+
+'' Short-circuits a method-action pipeline with a 400 Bad Request Response.
+..def actBadRequest ( Str -- ( Task ( Either ActionResult a ) ) ) 400 swap actError ;
+
+'' Short-circuits a method-action pipeline with a 401 Unauthorized Response.
+..def actUnauthorized ( Str -- ( Task ( Either ActionResult a ) ) ) 401 swap actError ;
 
 '' Short-circuits a method-action pipeline with a 500 Internal Server Error Response.
 ..def actServerError ( -- ( Task ( Either ActionResult a ) ) )
@@ -159,6 +252,30 @@
 
 '' Short-circuits a method-action pipeline with a 403 Forbidden Response.
 ..def actForbidden ( Str -- ( Task ( Either ActionResult a ) ) ) 403 swap actError ;
+
+'' Converts a Maybe into an action pipeline, redirecting when Nothing.
+..def actOrRedirect ( ( Maybe a ) Str -- ( Task ( Either ActionResult a ) ) )
+  swap
+  [ Just -> nip Just>> actOk,
+    Nothing -> drop actRedirect ] call
+;
+
+'' Converts a LoadResult Task into an action pipeline, turning LoadRedirect/LoadError into short-circuits.
+..def loadToAction ( ( Task ( LoadResult a ) ) -- ( Task ( Either ActionResult a ) ) )
+  [ LoadOk -> LoadOk>> drop Right,
+    LoadRedirect -> LoadRedirect>> swap redirectTo Respond Left,
+    LoadError -> LoadError>> LoadError Render Left ] map
+;
+
+'' Converts a Task Either into an action pipeline, mapping Left e synchronously into an ActionResult.
+..def actOrErrorWith ( ( Task ( Either e a ) ) ( e -- ActionResult ) -- ( Task ( Either ActionResult a ) ) )
+  [ swap [ Left -> Left>> swap call Left, Right -> nip Right>> Right ] call ] cons map
+;
+
+'' Converts a Task Either into an action pipeline, recovering Left e asynchronously into a Task ActionResult.
+..def actOrRecover ( ( Task ( Either e a ) ) ( e -- ( Task ActionResult ) ) -- ( Task ( Either ActionResult a ) ) )
+  [ swap [ Left -> Left>> swap call [ Left ] map, Right -> nip Right>> Right of ] call ] cons chain
+;
 
 .def eitherToAct ( ( Either e a ) Num Str -- ( Either ActionResult a ) )
   Left _ _ -> [ drop ] dip2 errorResponse Respond Left,
@@ -173,6 +290,16 @@
 '' Converts a Task Either into an action pipeline, mapping Left to 500 Internal Server Error.
 ..def actOrServerError ( ( Task ( Either e a ) ) -- ( Task ( Either ActionResult a ) ) )
   500 "Internal server error." actOrError
+;
+
+'' Reads and parses a URL-encoded form body inside an action pipeline, returning 400 on body error.
+..def actReadForm ( ( Context s ) -- ( Task ( Either ActionResult FormMap ) ) )
+  readBodyForm 400 "Invalid form body." actOrError
+;
+
+'' Reads and parses a JSON body inside an action pipeline, returning 400 on parse error.
+..def actReadJson ( ( Context s ) -- ( Task ( Either ActionResult Json ) ) )
+  readBodyJson 400 "Invalid JSON body." actOrError
 ;
 
 .def maybeToAct ( ( Maybe a ) Str -- ( Either ActionResult a ) )
@@ -274,12 +401,12 @@
 ' Checks
 .def loadedSummary ( ( LoadResult Num ) -- Str )
   LoadOk -> LoadOk>> [ show ] [ show ] bis ":" swap concat concat,
-  LoadRedirect -> LoadRedirect>> [ show ] [ ] bis "->" swap concat concat,
+  LoadRedirect -> LoadRedirect>> [ redirectStatusCode show ] [ ] bis "->" swap concat concat,
   LoadError -> LoadError>> [ show ] [ ] bis "!" swap concat concat
 ;
 
 .def actionSummary ( ActionResult -- Str )
-  Respond -> Respond>> [ statusOf show ] [ bodyOf ] bi ":" swap concat concat,
+  Respond -> Respond>> [ statusOf show ] [ bodyOf "" fromMaybe ] bi ":" swap concat concat,
   _ -> drop "render"
 ;
 
@@ -305,6 +432,10 @@
 ;
 
 .test "combineLoadedData" < "15:200" > 5 okResult 10 [ add ] combineLoaded loadedSummary ;
+
+.test "combineLoadedPreservesStatus" < "15:201" >
+  5 201 statusResult 10 [ add ] combineLoaded loadedSummary
+;
 
 .test "combineLoadedRedirect" < "303->/login" >
   "/login" redirectResult 10 [ add ] combineLoaded loadedSummary

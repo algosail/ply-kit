@@ -21,7 +21,13 @@ import { textOf, wait } from "./Wait.js"
 const encoder = new TextEncoder()
 
 function prefixOf(record) {
-  const files = record && typeof record.files === "string" ? record.files : ""
+  const raw = record?.files
+  const files =
+    raw != null && typeof raw === "object" && raw.$$tag === "Just"
+      ? raw.value
+      : typeof raw === "string"
+        ? raw
+        : ""
   if (files === "") return ""
   return files.endsWith("/") ? files : `${files}/`
 }
@@ -117,7 +123,13 @@ function openBody(reply) {
       const replay = typeof reply.replayBody === "string" ? reply.replayBody : ""
       if (replay !== "") send(replay)
       leave = attach(reply.channelId, send)
-      const heartbeat = reply.heartbeatMs
+      const rawHeartbeat = reply.heartbeatMs
+      const heartbeat =
+        rawHeartbeat != null && typeof rawHeartbeat === "object" && rawHeartbeat.$$tag === "Just"
+          ? rawHeartbeat.value
+          : typeof rawHeartbeat === "number"
+            ? rawHeartbeat
+            : 0
       if (typeof heartbeat === "number" && heartbeat > 0) {
         timer = setInterval(() => send(": ping\n\n"), heartbeat)
       }

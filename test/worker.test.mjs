@@ -4,7 +4,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { perform } from "@plylang/effect"
-import { pageWith, staticRoute, endpoint, methodHandler, Respond } from "../dist/Route.js"
+import { pageWith, staticRoute, postEndpoint } from "../dist/Route.js"
 import { application, withMiddleware } from "../dist/Route/App.js"
 import { sseChannel, sseRoute, publishSse, withHeartbeat } from "../dist/Live/Sse.js"
 import { liveRoute } from "../dist/Live.js"
@@ -205,14 +205,11 @@ describe("Cloudflare Worker host", () => {
 
   it("streams SSE channel frames on the Worker host", async () => {
     const board = withHeartbeat(sseChannel("/board"), 0)
-    const tell = endpoint(
-      "/tell",
-      methodHandler("POST", () => {
-        perform(publishSse(board, liveEvent("one")))
-        perform(publishSse(board, liveEvent("two")))
-        return taskOf(Respond(text("told")))
-      }),
-    )
+    const tell = postEndpoint("/tell", () => {
+      perform(publishSse(board, liveEvent("one")))
+      perform(publishSse(board, liveEvent("two")))
+      return taskOf(text("told"))
+    })
     const boardHost = worker(application([sseRoute(board), tell]), emptyManifest())
     const openedBoard = await boardHost.fetch(new Request("http://kit.local/board"), {}, {})
     assert.equal(openedBoard.status, 200)
