@@ -57,7 +57,7 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Middleware/Csp](#plylangkitmiddlewarecsp): `CspMode`, `Enforce`, `ReportOnly`, `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
 - [Middleware/Csrf](#plylangkitmiddlewarecsrf): `OriginPolicy`, `CheckSameOrigin`, `CheckTrustedOrigin`, `SkipOriginCheck`, `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfToken`, `csrfField`, `csrfWith`, `csrfMiddleware`
 - [Html/Document](#plylangkithtmldocument): `TextDir`, `DirLtr`, `DirRtl`, `DirAuto`, `Head`, `FieldUpdate`, `Keep`, `Replace`, `ListUpdate`, `KeepList`, `ReplaceList`, `AppendList`, `HeadPatch`, `escapeText`, `renderDocument`, `defaultHead`, `applyHeadPatch`, `mergePatch`, `emptyPatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `appendMetas`, `appendMeta`, `headLinks`, `appendLinks`, `appendLink`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
-- [Html/Style](#plylangkithtmlstyle): `classed`, `classes`, `bindCssClass`
+- [Html/Style](#plylangkithtmlstyle): `classed`, `classes`, `bindClassed`, `bindClasses`
 - [Html/Island](#plylangkithtmlisland): `island`
 - [Html/Fragment](#plylangkithtmlfragment): `fragment`, `swapTarget`, `appendTo`, `prependTo`
 - [Live](#plylangkitlive): `LiveEvent`, `liveEvent`, `withEventType`, `withEventId`, `withRetry`, `liveRoute`, `broadcast`, `invalidateFragment`
@@ -786,9 +786,13 @@ Attaches a @plylang/css Class to any @plylang/dom element or View via its class 
 
 Attaches an array of @plylang/css Classes to any @plylang/dom element or View in a single merged class attribute.
 
-#### `.def bindCssClass ( ( Behavior s ) ( View a ) ( s -- Bool ) Class -- ( Behavior s ) ( View a ) ) ;`
+#### `.def bindClassed ( ( Behavior s ) ( View a ) ( s -- Class ) -- ( Behavior s ) ( View a ) ) ;`
 
-Reactively toggles a @plylang/css Class on a @plylang/dom View whenever the predicate changes.
+Reactively binds a @plylang/css Class projected from the Behavior underneath a View to its class attribute.
+
+#### `.def bindClasses ( ( Behavior s ) ( View a ) ( s -- ( Array Class ) ) -- ( Behavior s ) ( View a ) ) ;`
+
+Reactively binds an array of @plylang/css Classes projected from the Behavior underneath a View to its class attribute.
 
 ---
 

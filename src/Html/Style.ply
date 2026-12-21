@@ -2,27 +2,32 @@
 
 .use "@plylang/prelude" map equal append ;
 .use "@plylang/strings" joinWith ;
-.use "@plylang/css" Class className rule flexRow padding rem ;
+.use "@plylang/css" Class className css flexRow padding rem ;
 .use "@plylang/reactive" Behavior ;
 .use "@plylang/dom" HasAttr render ;
 .use "@plylang/dom/Html" div attr ;
-.use "@plylang/dom/View" View bindClass ;
+.use "@plylang/dom/View" View bindAttr ;
+
+.def classListText ( ( Array Class ) -- Str ) [ className ] map " " joinWith ;
 
 '' Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute (merging with existing classes).
 ..def classed ( a. HasAttr a => a Class -- a ) className "class" swap attr ;
 
 '' Attaches an array of @plylang/css Classes to any @plylang/dom element or View in a single merged class attribute.
-..def classes ( a. HasAttr a => a ( Array Class ) -- a )
-  [ className ] map " " joinWith "class" swap attr
+..def classes ( a. HasAttr a => a ( Array Class ) -- a ) classListText "class" swap attr ;
+
+'' Reactively binds a @plylang/css Class projected from the Behavior underneath a View to its class attribute.
+..def bindClassed ( ( Behavior s ) ( View a ) ( s -- Class ) -- ( Behavior s ) ( View a ) )
+  [ call className ] cons "class" bindAttr
 ;
 
-'' Reactively toggles a @plylang/css Class on a @plylang/dom View whenever the predicate changes.
-..def bindCssClass ( ( Behavior s ) ( View a ) ( s -- Bool ) Class -- ( Behavior s ) ( View a ) )
-  className bindClass
+'' Reactively binds an array of @plylang/css Classes projected from the Behavior underneath a View to its class attribute.
+..def bindClasses ( ( Behavior s ) ( View a ) ( s -- ( Array Class ) ) -- ( Behavior s ) ( View a ) )
+  [ call classListText ] cons "class" bindAttr
 ;
 
 .test "classesMergesArray" < true >
-  [ flexRow ] rule [ 1 rem padding ] rule
+  [ flexRow ] css [ 1 rem padding ] css
   dup2 [ div swap classed ] dip classed render
   [ [ <> swap append ] dip append div swap classes render ] dip
   equal
