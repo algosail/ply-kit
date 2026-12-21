@@ -1,20 +1,19 @@
-'' Bridge helpers connecting `@plylang/css` atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
+'' Bridge helpers connecting `@plylang/css` pure atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
 
 .use "@plylang/prelude" equal not and concat append ;
 .use "@plylang/maybe" Maybe Nothing ;
 .use "@plylang/strings" contains ;
-.use "@plylang/css" Style StyleLike toStyle styleClass none css marker flexRow padding rem color hex ;
+.use "@plylang/css" Style StyleLike applyStyle none marker flexRow padding rem color hex ;
 .use "@plylang/reactive" Behavior ;
 .use "@plylang/dom" HasAttr render ;
 .use "@plylang/dom/Html" div attr ;
 .use "@plylang/dom/View" View bindAttr ;
 
 '' Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to a DOM element or `View`.
-'' Skips adding a `class` attribute when the resulting class string is empty (e.g. `S/none` or `Nothing`).
-'' Prefer passing `< base override > T/styled` (or `base override concat T/styled`) over multiple separate `T/styled`
-'' calls so conflicting atomic slots are evicted before HTML is emitted.
+'' Compiles only surviving atomic slots (after right-biased overrides and shorthand eviction), registers them
+'' (SSR `<style>` cache or browser `CSSStyleSheet`), and skips adding `class` when empty (e.g. `S/none` or `Nothing`).
 ..def styled ( a s. HasAttr a, StyleLike s => a s -- a )
-  toStyle styleClass
+  applyStyle
   dup "" equal
   [ drop ]
   [ "class" swap attr ]
@@ -22,16 +21,16 @@
 ;
 
 '' Reactively binds any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) projected from the `Behavior`
-'' underneath a `View` to its `class` attribute.
+'' underneath a `View` to its `class` attribute, injecting any newly-activated browser atoms in priority order.
 ..def bindStyle ( s t a. StyleLike t => ( Behavior s ) ( View a ) ( s -- t ) -- ( Behavior s ) ( View a ) )
-  [ call toStyle styleClass ] cons "class" bindAttr
+  [ call applyStyle ] cons "class" bindAttr
 ;
 
 .def noStyle ( -- ( Maybe Style ) ) Nothing ;
 
 .test "styledMergesArrayAndEvictsConflicts" < true >
-  [ flexRow "#111111" hex color ] css
-  [ "#222222" hex color 1 rem padding ] css
+  flexRow "#111111" hex color concat
+  "#222222" hex color 1 rem padding concat
   dup2 [ <> swap append ] dip append div swap styled render
   unrot concat div swap styled render
   equal

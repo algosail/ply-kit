@@ -33,6 +33,7 @@ describe("client anchor navigation", () => {
       await window.happyDOM?.close?.()
     })
 
+    window.document.head.innerHTML = '<style data-css="ply-page">.xold{color:red}</style>'
     window.document.body.innerHTML =
       '<div id="kit-root"><a id="jump" href="#method">Метод</a><a id="other" href="/guide#srs">Справка</a><section id="method"></section></div>'
 
@@ -60,7 +61,7 @@ describe("client anchor navigation", () => {
         url: String(url).split("#")[0],
         headers: new Map([["content-type", "text/html; charset=utf-8"]]),
         text: async () =>
-          '<!doctype html><html><head><title>Guide</title></head><body><div id="kit-root"><section id="srs">SRS</section></div></body></html>',
+          '<!doctype html><html><head><title>Guide</title><style data-css="ply-page">.xnew{color:blue}</style></head><body><div id="kit-root"><section id="srs">SRS</section></div></body></html>',
       }
     }
 
@@ -99,5 +100,8 @@ describe("client anchor navigation", () => {
     assert.equal(reloads, 0)
     assert.equal(window.location.pathname, "/guide")
     assert.equal(window.location.hash, "#srs")
+    const pageStyles = window.document.head.querySelectorAll('style[data-css="ply-page"]')
+    assert.equal(pageStyles.length, 1)
+    assert.equal(pageStyles[0].textContent, ".xnew{color:blue}")
   })
 })

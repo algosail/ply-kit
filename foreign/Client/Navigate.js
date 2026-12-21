@@ -132,17 +132,41 @@ export function allPartIds() {
   return ids
 }
 
-function adoptMarked(next, selector) {
+function insertBeforeRuntime(node) {
+  const runtime = document.head.querySelector('style[data-css="ply-runtime"]')
+  if (runtime != null) document.head.insertBefore(node, runtime)
+  else document.head.appendChild(node)
+}
+
+function adoptMarked(next, selector, replacePage) {
   const have = new Set()
   for (const tag of document.head.querySelectorAll(selector)) {
     const id = tag.getAttribute("data-css")
-    if (id != null) have.add(id)
+    if (id != null && id !== "ply-page") have.add(id)
   }
   for (const tag of next.querySelectorAll(selector)) {
     const id = tag.getAttribute("data-css")
-    if (id == null || have.has(id)) continue
+    if (id == null) continue
+    if (id === "ply-page") {
+      const imported = document.importNode(tag, true)
+      if (replacePage) {
+        const prev = document.head.querySelector('style[data-css="ply-page"]')
+        if (prev != null) prev.replaceWith(imported)
+        else insertBeforeRuntime(imported)
+      } else {
+        const css = imported.textContent ?? ""
+        const exists = Array.from(document.head.querySelectorAll('style[data-css="ply-page"], style[data-css="ply-part"]'))
+          .some((el) => el.textContent === css)
+        if (!exists && css !== "") {
+          imported.setAttribute("data-css", "ply-part")
+          insertBeforeRuntime(imported)
+        }
+      }
+      continue
+    }
+    if (have.has(id)) continue
     have.add(id)
-    document.head.appendChild(document.importNode(tag, true))
+    insertBeforeRuntime(document.importNode(tag, true))
   }
 }
 
@@ -185,8 +209,8 @@ export function applyRegionHtml(id, mode, html, onDone) {
     if (el.getAttribute("data-kit-part") === id) { here = el; break }
   }
   if (brought == null || here == null || !here.isConnected) return false
-  adoptMarked(parsed, "style[data-css]")
-  adoptMarked(parsed, "link[data-css]")
+  adoptMarked(parsed, "style[data-css]", false)
+  adoptMarked(parsed, "link[data-css]", false)
   const node = document.importNode(brought, true)
   silenceIslands(here)
   if (mode === "append") here.append(...node.childNodes)
@@ -205,8 +229,8 @@ export function applyPageHtml(html, beforePaint, onDone) {
   paint(() => {
     silenceIslands(here)
     document.title = parsed.title
-    adoptMarked(parsed, "style[data-css]")
-    adoptMarked(parsed, "link[data-css]")
+    adoptMarked(parsed, "style[data-css]", true)
+    adoptMarked(parsed, "link[data-css]", false)
     for (const tag of document.head.querySelectorAll("meta[name], meta[property]")) tag.remove()
     for (const tag of parsed.head.querySelectorAll("meta[name], meta[property]")) {
       document.head.appendChild(document.importNode(tag, true))

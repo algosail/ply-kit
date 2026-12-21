@@ -774,21 +774,20 @@ data-props is written first. data-island keeps the module path.
 
 ## @plylang/kit/Html/Style
 
-Bridge helpers connecting `@plylang/css` atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
+Bridge helpers connecting `@plylang/css` pure atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
 
 ### Words
 
 #### `.def styled ( a s. HasAttr a, StyleLike s => a s -- a ) ;`
 
 Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to a DOM element or `View`.
-Skips adding a `class` attribute when the resulting class string is empty (e.g. `S/none` or `Nothing`).
-Prefer passing `< base override > T/styled` (or `base override concat T/styled`) over multiple separate `T/styled`
-calls so conflicting atomic slots are evicted before HTML is emitted.
+Compiles only surviving atomic slots (after right-biased overrides and shorthand eviction), registers them
+(SSR `<style>` cache or browser `CSSStyleSheet`), and skips adding `class` when empty (e.g. `S/none` or `Nothing`).
 
 #### `.def bindStyle ( s t a. StyleLike t => ( Behavior s ) ( View a ) ( s -- t ) -- ( Behavior s ) ( View a ) ) ;`
 
 Reactively binds any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) projected from the `Behavior`
-underneath a `View` to its `class` attribute.
+underneath a `View` to its `class` attribute, injecting any newly-activated browser atoms in priority order.
 
 ---
 
