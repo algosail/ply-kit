@@ -1,34 +1,49 @@
-'' Bridge helpers connecting @plylang/css classes with @plylang/dom elements and reactive Views.
+'' Bridge helpers connecting `@plylang/css` atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
 
-.use "@plylang/prelude" map equal append ;
-.use "@plylang/strings" joinWith ;
-.use "@plylang/css" Class className css flexRow padding rem ;
+.use "@plylang/prelude" equal not and concat append ;
+.use "@plylang/maybe" Maybe Nothing ;
+.use "@plylang/strings" contains ;
+.use "@plylang/css" Style StyleLike toStyle styleClass none css marker flexRow padding rem color hex ;
 .use "@plylang/reactive" Behavior ;
 .use "@plylang/dom" HasAttr render ;
 .use "@plylang/dom/Html" div attr ;
 .use "@plylang/dom/View" View bindAttr ;
 
-.def classListText ( ( Array Class ) -- Str ) [ className ] map " " joinWith ;
-
-'' Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute (merging with existing classes).
-..def classed ( a. HasAttr a => a Class -- a ) className "class" swap attr ;
-
-'' Attaches an array of @plylang/css Classes to any @plylang/dom element or View in a single merged class attribute.
-..def classes ( a. HasAttr a => a ( Array Class ) -- a ) classListText "class" swap attr ;
-
-'' Reactively binds a @plylang/css Class projected from the Behavior underneath a View to its class attribute.
-..def bindClassed ( ( Behavior s ) ( View a ) ( s -- Class ) -- ( Behavior s ) ( View a ) )
-  [ call className ] cons "class" bindAttr
+'' Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to a DOM element or `View`.
+'' Skips adding a `class` attribute when the resulting class string is empty (e.g. `S/none` or `Nothing`).
+'' Prefer passing `< base override > T/styled` (or `base override concat T/styled`) over multiple separate `T/styled`
+'' calls so conflicting atomic slots are evicted before HTML is emitted.
+..def styled ( a s. HasAttr a, StyleLike s => a s -- a )
+  toStyle styleClass
+  dup "" equal
+  [ drop ]
+  [ "class" swap attr ]
+  if
 ;
 
-'' Reactively binds an array of @plylang/css Classes projected from the Behavior underneath a View to its class attribute.
-..def bindClasses ( ( Behavior s ) ( View a ) ( s -- ( Array Class ) ) -- ( Behavior s ) ( View a ) )
-  [ call classListText ] cons "class" bindAttr
+'' Reactively binds any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) projected from the `Behavior`
+'' underneath a `View` to its `class` attribute.
+..def bindStyle ( s t a. StyleLike t => ( Behavior s ) ( View a ) ( s -- t ) -- ( Behavior s ) ( View a ) )
+  [ call toStyle styleClass ] cons "class" bindAttr
 ;
 
-.test "classesMergesArray" < true >
-  [ flexRow ] css [ 1 rem padding ] css
-  dup2 [ div swap classed ] dip classed render
-  [ [ <> swap append ] dip append div swap classes render ] dip
+.def noStyle ( -- ( Maybe Style ) ) Nothing ;
+
+.test "styledMergesArrayAndEvictsConflicts" < true >
+  [ flexRow "#111111" hex color ] css
+  [ "#222222" hex color 1 rem padding ] css
+  dup2 [ <> swap append ] dip append div swap styled render
+  unrot concat div swap styled render
   equal
+;
+
+.test "styledSkipsEmptyNoneAndNothing" < true >
+  div none styled render "class=" contains not
+  div noStyle styled render "class=" contains not
+  and
+;
+
+.test "styledAcceptsMarker" < true >
+  "card" marker
+  div swap styled render "class=\"m" contains
 ;

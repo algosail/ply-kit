@@ -1,9 +1,9 @@
-// Writes the worker script, one minified browser script per island, and one CSS file per chunk.
+// Writes the worker script, one minified browser script per island, and one atomic CSS bundle.
 // kit build calls these after plylang build. kit dev does not.
 
 import { createHash } from "node:crypto"
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { dirname, join, relative, resolve, sep } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { build, buildSync } from "esbuild"
 import { discover } from "./Prepare.js"
@@ -37,7 +37,6 @@ export async function sealApp(root, moduleName, assets) {
     minify: true,
     logLevel: "warning",
     metafile: true,
-    plugins: [browserCssPlugin(base)],
   })
   refuseNode(kitDir)
   return built.metafile ?? null
@@ -65,44 +64,20 @@ export function shakeServer(root, css) {
   buildSync(options)
 }
 
-// Rules published while the compiled modules load, written next to the chunk that holds the module.
-// A module the browser bundle does not contain gets its own file under css/.
-export async function sealStyles(root, metafile, assets) {
+// Rules registered while the compiled modules load, written as one globally deduplicated,
+// priority-sorted CSS file under /_kit/css/app.<hash>.css.
+export async function sealStyles(root, _metafile, assets) {
   if (typeof assets !== "string" || assets === "") return null
   const base = resolve(root)
   const kitDir = resolve(assets, "_kit")
-  const rows = await collectStyles(base)
-  if (rows.length === 0) return []
-  const inputs = chunkInputs(metafile, base, kitDir)
-  const groups = new Map()
-  for (const row of rows) {
-    if (row.file === "") fail("a style rule has no source file")
-    const file = realFile(row.file)
-    const hit = inputs.get(file)
-    const key = hit != null ? hit.href : `server:${file}`
-    let group = groups.get(key)
-    if (group == null) {
-      group = { hit, file, rules: [], names: [], seen: new Set(), isGlobal: false }
-      groups.set(key, group)
-    }
-    if (row.name !== "" && group.seen.has(row.name)) continue
-    if (row.name !== "") {
-      group.seen.add(row.name)
-      group.names.push(row.name)
-    }
-    group.rules.push(row.text)
-    if (row.isGlobal) group.isGlobal = true
-  }
-  const manifest = []
-  for (const group of groups.values()) {
-    const text = group.rules.join("\n") + "\n"
-    const href = group.hit != null ? group.hit.href : serverHref(base, group.file, text)
-    const disk = join(kitDir, href.slice("/_kit/".length))
-    mkdirSync(dirname(disk), { recursive: true })
-    writeFileSync(disk, text)
-    manifest.push({ href, names: group.names, isGlobal: group.isGlobal })
-  }
-  return manifest
+  const text = await collectStyles(base)
+  if (text === "") return []
+  const stamp = createHash("sha256").update(text).digest("base64url").slice(0, 8)
+  const href = `/_kit/css/app.${stamp}.css`
+  const disk = join(kitDir, href.slice("/_kit/".length))
+  mkdirSync(dirname(disk), { recursive: true })
+  writeFileSync(disk, text + "\n")
+  return [{ href, names: [], isGlobal: true }]
 }
 
 function hydrateFile(root) {
@@ -137,7 +112,7 @@ async function collectStyles(base) {
   for (const file of targets) {
     await import(pathToFileURL(file).href)
   }
-  return JSON.parse(sheet.stylesJson())
+  return sheet.allStyleText()
 }
 
 // Finds every JS module in dist/ that imports @plylang/css directly or transitively
@@ -186,36 +161,6 @@ function relativeImports(text) {
   return specs
 }
 
-function browserCssPlugin(base) {
-  let distSheet = ""
-  let browserSheet = ""
-  try {
-    const parent = pathToFileURL(join(base, "package.json")).href
-    const entry = import.meta.resolve("@plylang/css", parent)
-    const pkgRoot = dirname(dirname(realpathSync(fileURLToPath(entry))))
-    const cand = join(pkgRoot, "foreign", "SheetBrowser.js")
-    if (isFile(cand)) {
-      distSheet = realpathSync(join(pkgRoot, "dist", "Sheet.js"))
-      browserSheet = realpathSync(cand)
-    }
-  } catch {
-    // @plylang/css not installed in this app
-  }
-  return {
-    name: "ply-css-browser",
-    setup(build) {
-      if (distSheet === "" || browserSheet === "") return
-      build.onResolve({ filter: /(?:Sheet(?:\.js)?$|@plylang\/css\/Sheet$)/ }, (args) => {
-        if (args.path === "@plylang/css/Sheet") return { path: browserSheet }
-        if (!args.resolveDir) return null
-        const resolved = realFile(resolve(args.resolveDir, args.path))
-        if (resolved === distSheet) return { path: browserSheet }
-        return null
-      })
-    },
-  }
-}
-
 function cssSheetUrl(base) {
   const parent = pathToFileURL(join(base, "package.json")).href
   const entry = import.meta.resolve("@plylang/css", parent)
@@ -249,47 +194,6 @@ function realFile(file) {
   } catch {
     return resolve(file)
   }
-}
-
-function chunkInputs(metafile, base, kitDir) {
-  const map = new Map()
-  const outputs = metafile == null ? null : metafile.outputs
-  if (outputs == null) return map
-  for (const [out, info] of Object.entries(outputs)) {
-    if (!out.endsWith(".js")) continue
-    const absOut = resolve(base, out)
-    const relOut = relative(kitDir, absOut)
-    if (relOut.startsWith("..") || relOut === "") continue
-    const href = "/_kit/" + relOut.split(sep).join("/").replace(/\.js$/, ".css")
-    for (const [input, part] of Object.entries(info.inputs || {})) {
-      let absIn
-      try {
-        absIn = realpathSync(resolve(base, input))
-      } catch {
-        continue
-      }
-      const bytes = part != null && typeof part.bytesInOutput === "number" ? part.bytesInOutput : 0
-      const prev = map.get(absIn)
-      if (prev == null || bytes > prev.bytes) map.set(absIn, { href, bytes })
-    }
-  }
-  return map
-}
-
-function serverHref(base, file, text) {
-  const stamp = createHash("sha256").update(text).digest("base64url").slice(0, 8)
-  return `/_kit/css/${cssRel(base, file)}-${stamp}.css`
-}
-
-function cssRel(base, file) {
-  const rel = relative(base, file).split(sep).join("/")
-  const bare = rel.replace(/^dist\//, "").replace(/\.js$/, "")
-  const parts = bare.split("/")
-  const safe = /^[\w./-]+$/.test(bare) && parts.every((part) => part !== "" && part !== "." && part !== "..")
-  if (!safe || rel.startsWith("..") || rel.includes("node_modules/")) {
-    return "pkg-" + createHash("sha256").update(file).digest("base64url").slice(0, 10)
-  }
-  return bare
 }
 
 function kitName(url) {

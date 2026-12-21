@@ -57,7 +57,7 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Middleware/Csp](#plylangkitmiddlewarecsp): `CspMode`, `Enforce`, `ReportOnly`, `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
 - [Middleware/Csrf](#plylangkitmiddlewarecsrf): `OriginPolicy`, `CheckSameOrigin`, `CheckTrustedOrigin`, `SkipOriginCheck`, `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfToken`, `csrfField`, `csrfWith`, `csrfMiddleware`
 - [Html/Document](#plylangkithtmldocument): `TextDir`, `DirLtr`, `DirRtl`, `DirAuto`, `Head`, `FieldUpdate`, `Keep`, `Replace`, `ListUpdate`, `KeepList`, `ReplaceList`, `AppendList`, `HeadPatch`, `escapeText`, `renderDocument`, `defaultHead`, `applyHeadPatch`, `mergePatch`, `emptyPatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `appendMetas`, `appendMeta`, `headLinks`, `appendLinks`, `appendLink`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
-- [Html/Style](#plylangkithtmlstyle): `classed`, `classes`, `bindClassed`, `bindClasses`
+- [Html/Style](#plylangkithtmlstyle): `styled`, `bindStyle`
 - [Html/Island](#plylangkithtmlisland): `island`
 - [Html/Fragment](#plylangkithtmlfragment): `fragment`, `swapTarget`, `appendTo`, `prependTo`
 - [Live](#plylangkitlive): `LiveEvent`, `liveEvent`, `withEventType`, `withEventId`, `withRetry`, `liveRoute`, `broadcast`, `invalidateFragment`
@@ -774,25 +774,21 @@ data-props is written first. data-island keeps the module path.
 
 ## @plylang/kit/Html/Style
 
-Bridge helpers connecting @plylang/css classes with @plylang/dom elements and reactive Views.
+Bridge helpers connecting `@plylang/css` atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
 
 ### Words
 
-#### `.def classed ( a. HasAttr a => a Class -- a ) ;`
+#### `.def styled ( a s. HasAttr a, StyleLike s => a s -- a ) ;`
 
-Attaches a @plylang/css Class to any @plylang/dom element or View via its class attribute (merging with existing classes).
+Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to a DOM element or `View`.
+Skips adding a `class` attribute when the resulting class string is empty (e.g. `S/none` or `Nothing`).
+Prefer passing `< base override > T/styled` (or `base override concat T/styled`) over multiple separate `T/styled`
+calls so conflicting atomic slots are evicted before HTML is emitted.
 
-#### `.def classes ( a. HasAttr a => a ( Array Class ) -- a ) ;`
+#### `.def bindStyle ( s t a. StyleLike t => ( Behavior s ) ( View a ) ( s -- t ) -- ( Behavior s ) ( View a ) ) ;`
 
-Attaches an array of @plylang/css Classes to any @plylang/dom element or View in a single merged class attribute.
-
-#### `.def bindClassed ( ( Behavior s ) ( View a ) ( s -- Class ) -- ( Behavior s ) ( View a ) ) ;`
-
-Reactively binds a @plylang/css Class projected from the Behavior underneath a View to its class attribute.
-
-#### `.def bindClasses ( ( Behavior s ) ( View a ) ( s -- ( Array Class ) ) -- ( Behavior s ) ( View a ) ) ;`
-
-Reactively binds an array of @plylang/css Classes projected from the Behavior underneath a View to its class attribute.
+Reactively binds any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) projected from the `Behavior`
+underneath a `View` to its `class` attribute.
 
 ---
 

@@ -4,7 +4,7 @@
 .use "@plylang/prelude" concat equal map fold any ;
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/strings" replaceAll joinWith contains ;
-.use "@plylang/css" moduleStyleTags globalStyleTags ;
+.use "@plylang/css" allStyleTag ;
 .use "@plylang/dom" Html collectClasses ;
 .use "@plylang/dom/Core/Component" renderHtml .domRenderHtml ;
 .use "Http/Crypto" sha256Base64 ;
@@ -88,7 +88,7 @@
 .def scriptTags ( ( Array Str ) -- Str ) [ scriptTag ] map "" [ concat ] fold ;
 
 .def chosenStyle ( Str ( Maybe Str ) -- Str )
-  _ Nothing -> drop moduleStyleTags globalStyleTags concat,
+  _ Nothing -> drop2 allStyleTag,
   _ Just -> nip Just>>
 ;
 
