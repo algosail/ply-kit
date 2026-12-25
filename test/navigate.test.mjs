@@ -33,7 +33,8 @@ describe("client anchor navigation", () => {
       await window.happyDOM?.close?.()
     })
 
-    window.document.head.innerHTML = '<style data-css="ply-page">.xold{color:red}</style>'
+    window.document.head.innerHTML =
+      '<style data-css="ply-page">.xold{color:red}</style><style data-css="ply-part">.xstale{border:0}</style>'
     window.document.body.innerHTML =
       '<div id="kit-root"><a id="jump" href="#method">Метод</a><a id="other" href="/guide#srs">Справка</a><section id="method"></section></div>'
 
@@ -103,5 +104,6 @@ describe("client anchor navigation", () => {
     const pageStyles = window.document.head.querySelectorAll('style[data-css="ply-page"]')
     assert.equal(pageStyles.length, 1)
     assert.equal(pageStyles[0].textContent, ".xnew{color:blue}")
+    assert.equal(window.document.head.querySelectorAll('style[data-css="ply-part"]').length, 0)
   })
 })

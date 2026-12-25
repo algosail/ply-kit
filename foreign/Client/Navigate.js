@@ -139,6 +139,11 @@ function insertBeforeRuntime(node) {
 }
 
 function adoptMarked(next, selector, replacePage) {
+  if (replacePage) {
+    for (const part of document.head.querySelectorAll('style[data-css="ply-part"]')) {
+      part.remove()
+    }
+  }
   const have = new Set()
   for (const tag of document.head.querySelectorAll(selector)) {
     const id = tag.getAttribute("data-css")

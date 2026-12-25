@@ -1,6 +1,6 @@
 {
   "name": "@plylang/kit",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "license": "MIT",
   "description": "Services and pages the server draws.",
   "type": "module",
@@ -43,7 +43,7 @@
     "esbuild": "^0.28.2"
   },
   "devDependencies": {
-    "@plylang/plylang": "^3.0.0",
+    "@plylang/plylang": "^3.0.1",
     "happy-dom": "^15.11.7"
   },
   "exports": {
