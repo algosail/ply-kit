@@ -1,20 +1,23 @@
-'' The boundary the page holds. The module path is the island.
-'' data-props is written first, then data-island, on the view the author built.
+'' The boundary between server rendering and client hydration.
+'' Calls an island function from `src/Island/` with serializable props and marks
+'' the root element with `data-props` and `data-island` during SSR.
 
-.use "@plylang/prelude" concat ;
-.use "@plylang/dom" Html attr ;
+.use "@plylang/dom" Html attr render ;
+.use "@plylang/dom/Html" span text ;
 
-'' { "url", "data" }. data is the value the island starts from.
-.foreign propsText ( a Str -- Str ) ;
+.foreign runIsland ( a ( a -- ( Html o ) ) ( ( Html o ) Str Str -- ( Html o ) ) -- ( Html o ) ) ;
 
-'' The module path is `/_kit/app/dist/<module>.js`.
-.def moduleUrl ( Str -- Str ) "/_kit/app/dist/" swap concat ".js" concat ;
+.def markRoot ( ( Html o ) Str Str -- ( Html o ) )
+  [ "data-props" swap attr ] dip
+  "data-island" swap attr ;
 
-'' The value under, the view, and the module path on top.
-'' data-props is written first. data-island keeps the module path.
-..def island ( b ( Html o ) Str -- ( Html o ) )
-  swapd
-  dup moduleUrl
-  rot swap propsText
-  rot "data-props" rot attr
-  "data-island" rot attr ;
+'' Renders a client island from `src/Island/` with serializable props.
+..def island ( a ( a -- ( Html o ) ) -- ( Html o ) )
+  [ markRoot ] runIsland ;
+
+' --------------------------------------------------------------------------------------------------
+' Checks
+.def sampleBox ( Str -- ( Html Unit ) ) span swap text ;
+
+.test "islandRendersQuotation" < "<span>hi</span>" >
+  "hi" [ sampleBox ] island render ;

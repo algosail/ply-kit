@@ -760,15 +760,15 @@ The fragment this request asks for. An absent or unacceptable header is Nothing.
 
 ## @plylang/kit/Html/Island
 
-The boundary the page holds. The module path is the island.
-data-props is written first, then data-island, on the view the author built.
+The boundary between server rendering and client hydration.
+Calls an island function from `src/Island/` with serializable props and marks
+the root element with `data-props` and `data-island` during SSR.
 
 ### Words
 
-#### `.def island ( b ( Html o ) Str -- ( Html o ) ) ;`
+#### `.def island ( a ( a -- ( Html o ) ) -- ( Html o ) ) ;`
 
-The value under, the view, and the module path on top.
-data-props is written first. data-island keeps the module path.
+Renders a client island from `src/Island/` with serializable props.
 
 ---
 

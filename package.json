@@ -1,9 +1,10 @@
 {
   "name": "@plylang/kit",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "license": "MIT",
   "description": "Services and pages the server draws.",
   "type": "module",
+  "sideEffects": false,
   "engines": {
     "node": ">=24"
   },

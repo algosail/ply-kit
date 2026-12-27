@@ -52,7 +52,7 @@ ply-kit/
 │       ├── Node.ply          # Node.js HTTP + WebSocket + SSE server (listen, listenAt)
 │       └── Worker.ply        # Cloudflare Worker fetch adapter (worker)
 ├── foreign/                  # Minimal JS FFI mirroring src/ (Http, Route, Html, Client, Live, Static, Host)
-├── bin/                      # CLI (kit.js) and build pipeline (ClientBuild, Prepare, Client)
+├── bin/                      # CLI (kit.js) and build pipeline (ClientBuild, IslandPlugin, Prepare, Client)
 └── test/                     # Modular node:test suites
 ```
 
@@ -71,5 +71,5 @@ ply-kit/
 ## Browser Runtime & Bundling
 
 - Every HTML document loads one module script: `/_kit/pkg/kit/dist/Client/Hydrate.js`.
-- `Client/Hydrate.ply` starts `Client/Navigate.startNavigation`, starts `startLiveSync` only if `<meta name="kit-live">` is present, and dynamically imports + hydrates each `[data-island]` element by calling its exported `view(props)`.
-- `kit build` discovers all modules under `src/Island/`, bundles them with `Client/Hydrate.js` via `esbuild` code-splitting, extracts per-chunk `@plylang/css` stylesheets into `dist/assets/_kit/`, and produces `dist/server.js` with `globalThis.__kitCss` embedded.
+- `Client/Hydrate.ply` starts `Client/Navigate.startNavigation`, starts `startLiveSync` only if `<meta name="kit-live">` is present, and dynamically imports + hydrates each `[data-island]` element by calling `loaded[fn](...args)`.
+- `kit build` and `kit dev` instrument exported functions under `dist/Island/` on the server bundle (`bin/IslandPlugin.js`) so `props [ myIsland ] island` discovers the module URL, export name, and arguments automatically during SSR without path strings or magic export names. Client bundles remain completely clean and uninstrumented.

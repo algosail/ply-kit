@@ -3,8 +3,9 @@
 
 import { cpSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { build, buildSync } from "esbuild"
+import { build } from "esbuild"
 import { discover } from "./Prepare.js"
+import { islandServerPlugin } from "./IslandPlugin.js"
 
 export async function sealApp(root, moduleName, assets) {
   if (typeof assets !== "string" || assets === "") return null
@@ -31,6 +32,7 @@ export async function sealApp(root, moduleName, assets) {
     format: "esm",
     platform: "browser",
     target: "es2022",
+    external: ["node:*"],
     legalComments: "none",
     minify: true,
     logLevel: "warning",
@@ -40,26 +42,38 @@ export async function sealApp(root, moduleName, assets) {
   return built.metafile ?? null
 }
 
-// One script for worker.js. node: stays an import. An application without worker.js writes nothing.
-// css is the optional static CSS manifest; when null, pages emit per-page priority-sorted inline <style> tags.
-export function shakeServer(root, css) {
+// Shared server esbuild options for both `kit build` and `kit dev`.
+export function serverBuildOptions(root, outfile, css, extraDefine) {
   const base = resolve(root)
   const entry = join(base, "worker.js")
-  if (!isFile(entry)) return
-  const options = {
+  if (!isFile(entry)) return null
+  const out = outDir(base)
+  const define = { "globalThis.__kitServer": "true" }
+  if (Array.isArray(css)) define["globalThis.__kitCss"] = JSON.stringify(css)
+  if (extraDefine && typeof extraDefine === "object") Object.assign(define, extraDefine)
+  return {
     absWorkingDir: base,
     entryPoints: [entry],
-    outfile: join(base, outDir(base), "server.js"),
+    outfile,
     bundle: true,
     format: "esm",
     platform: "neutral",
     target: "es2022",
     legalComments: "none",
     external: ["node:*", "cloudflare:*"],
+    define,
+    plugins: [islandServerPlugin(base, out)],
     logLevel: "warning",
   }
-  if (Array.isArray(css)) options.define = { "globalThis.__kitCss": JSON.stringify(css) }
-  buildSync(options)
+}
+
+// One script for worker.js. node: stays an import. An application without worker.js writes nothing.
+// css is the optional static CSS manifest; when null, pages emit per-page priority-sorted inline <style> tags.
+export async function shakeServer(root, css) {
+  const base = resolve(root)
+  const options = serverBuildOptions(base, join(base, outDir(base), "server.js"), css)
+  if (options == null) return
+  await build(options)
 }
 
 // Hook retained for optional future static CSS extraction; pure @plylang/css emits per-page SSR <style> tags.

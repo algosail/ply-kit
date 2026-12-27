@@ -6,7 +6,8 @@ import { spawn, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { dirname, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { sealApp, sealStyles, shakeServer, copyStatic } from "./ClientBuild.js"
+import { context as esbuildContext } from "esbuild"
+import { sealApp, sealStyles, shakeServer, serverBuildOptions, copyStatic } from "./ClientBuild.js"
 
 const usage = "kit build [--app Module] [--assets dir]\nkit dev [--app Module] [--assets dir]"
 
@@ -38,7 +39,7 @@ if (command === "dev") {
   const dir = assets === "" ? "" : resolve(root, assets)
   const meta = await sealApp(root, app, dir)
   const css = await sealStyles(root, meta, dir)
-  shakeServer(root, css)
+  await shakeServer(root, css)
   copyStatic(root, dir)
 }
 
@@ -86,11 +87,24 @@ async function devResident(root, ply) {
     process.exit(plylang.exitCode ?? 1)
   }
 
+  const devServerPath = resolve(root, ".dev-server.js")
+  const serverOpts = serverBuildOptions(root, devServerPath, null, {
+    "globalThis.__kitMap": JSON.stringify(mapText),
+  })
+  let serverWatcher = null
+  let wranglerEntry = "worker.js"
+  if (serverOpts != null) {
+    serverWatcher = await esbuildContext(serverOpts)
+    await serverWatcher.rebuild()
+    await serverWatcher.watch()
+    wranglerEntry = ".dev-server.js"
+  }
+
   const wrangler = spawn(
     "wrangler",
     [
       "dev",
-      "worker.js",
+      wranglerEntry,
       "--config",
       configPath,
       "--live-reload",
@@ -113,12 +127,17 @@ async function devResident(root, ply) {
   const shutdown = (code) => {
     if (closed) return
     closed = true
+    if (serverWatcher != null) {
+      serverWatcher.dispose().catch(() => {})
+      serverWatcher = null
+    }
     signalTree(plylang, "SIGTERM")
     signalTree(wrangler, "SIGTERM")
     const gone = (child) => child.exitCode != null || child.signalCode != null
     const finish = () => {
       clearTimeout(timer)
       rmSync(configPath, { force: true })
+      rmSync(devServerPath, { force: true })
       process.exit(code)
     }
     const timer = setTimeout(() => {
