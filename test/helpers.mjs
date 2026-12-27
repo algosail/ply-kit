@@ -8,6 +8,7 @@ import { Entry, fromEntries, lookup } from "@plylang/map"
 import { equal_str } from "@plylang/prelude/Setoid"
 import { lte_str } from "@plylang/prelude/Ord"
 import { main_, p, text as textNode, child } from "@plylang/dom/Html"
+import { staticTextNode } from "@plylang/dom/Core/Element"
 import { listen, serverPort, closeServer } from "../dist/Host/Node.js"
 import { contextOf } from "../dist/Http/Context.js"
 import { requestOf } from "../dist/Http/Request.js"
@@ -24,8 +25,10 @@ export function mapGet(map, key) {
   return found.$$tag === "Just" ? found.value : undefined
 }
 
+const textStr = { textNode: staticTextNode }
+
 export function line(value) {
-  return textNode(p(), value)
+  return textNode(textStr, p(), value)
 }
 
 export function wrapMain(_ctx, slot) {

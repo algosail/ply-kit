@@ -3,10 +3,10 @@
 .use "@plylang/prelude" equal not and concat append map ;
 .use "@plylang/maybe" Maybe Just Nothing ;
 .use "@plylang/strings" contains ;
-.use "@plylang/css" Style StyleLike applyStyle none marker flexRow padding rem color hex ;
+.use "@plylang/css" Style Marker StyleLike applyStyle none marker flexRow padding rem color hex ;
 .use "@plylang/reactive" Behavior constant ;
 .use "@plylang/dom" Html render ;
-.use "@plylang/dom/Html" div attr liveMaybeAttr ;
+.use "@plylang/dom/Html" div attr ;
 
 .def nonEmptyClass ( Str -- ( Maybe Str ) )
   dup "" equal
@@ -14,21 +14,34 @@
   [ Just ]
   if ;
 
-'' Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to an `Html` element.
-'' Compiles only surviving atomic slots (after right-biased overrides and shorthand eviction), registers them
-'' (SSR `<style>` cache or browser `CSSStyleSheet`), and skips adding `class` when empty (e.g. `S/none` or `Nothing`).
-..def styled ( StyleLike s => ( Html o ) s -- ( Html o ) )
-  applyStyle
-  dup "" equal
-  [ drop ]
-  [ "class" swap attr ]
-  if ;
+.def staticStyled ( StyleLike s => ( Html o ) s -- ( Html o ) )
+  applyStyle nonEmptyClass "class" swap attr ;
 
-'' Reactively binds a `Behavior` of any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`)
-'' to an `Html` element's `class` attribute, injecting any newly-activated browser atoms in priority order.
-..def liveStyle ( StyleLike s => ( Html o ) ( Behavior s ) -- ( Html o ) )
-  [ applyStyle nonEmptyClass ] map
-  "class" swap liveMaybeAttr ;
+.def liveStyled ( StyleLike s => ( Html o ) ( Behavior s ) -- ( Html o ) )
+  [ applyStyle nonEmptyClass ] map "class" swap attr ;
+
+'' Static or reactive `@plylang/css` style values accepted by `styled`.
+..class Styled v
+  .applyStyled ( o. ( Html o ) v -- ( Html o ) ) ;
+
+.impl Styled Style
+  .applyStyled staticStyled ;
+
+.impl Styled (Array Style)
+  .applyStyled staticStyled ;
+
+.impl Styled (Maybe Style)
+  .applyStyled staticStyled ;
+
+.impl Styled Marker
+  .applyStyled staticStyled ;
+
+.impl StyleLike s => Styled (Behavior s)
+  .applyStyled liveStyled ;
+
+'' Attaches any static or reactive `@plylang/css` style (`Style`, `Array Style`, `Maybe Style`, `Marker`,
+'' or a `Behavior` of any of them) to an `Html` element.
+..def styled ( Styled v => ( Html o ) v -- ( Html o ) ) applyStyled ;
 
 .def noStyle ( -- ( Maybe Style ) ) Nothing ;
 
@@ -48,7 +61,7 @@
   "card" marker
   div swap styled render "class=\"m" contains ;
 
-.test "liveStyleRendersClassAndSkipsEmpty" < true >
-  div flexRow constant liveStyle render "class=" contains
-  div none constant liveStyle render "class=" contains not
+.test "styledAcceptsReactiveBehavior" < true >
+  div flexRow constant styled render "class=" contains
+  div none constant styled render "class=" contains not
   and ;

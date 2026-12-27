@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { Just, Nothing } from "@plylang/maybe"
 import { p, text as textNode } from "@plylang/dom/Html"
+import { staticTextNode } from "@plylang/dom/Core/Element"
 import {
   page,
   pageWith,
@@ -300,7 +301,8 @@ describe("routing, pages, layouts, and parts", () => {
   })
 
   it("serves kit-part partial swaps and sets Vary: kit-part", async () => {
-    const regionApp = application([page("/", () => fragment(textNode(p(), "one"), "note"))])
+    const textStr = { textNode: staticTextNode }
+    const regionApp = application([page("/", () => fragment(textNode(textStr, p(), "one"), "note"))])
 
     await withRunning(regionApp, async (base) => {
       const whole = await fetch(`${base}/`)

@@ -57,7 +57,7 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Middleware/Csp](#plylangkitmiddlewarecsp): `CspMode`, `Enforce`, `ReportOnly`, `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
 - [Middleware/Csrf](#plylangkitmiddlewarecsrf): `OriginPolicy`, `CheckSameOrigin`, `CheckTrustedOrigin`, `SkipOriginCheck`, `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfToken`, `csrfField`, `csrfWith`, `csrfMiddleware`
 - [Html/Document](#plylangkithtmldocument): `TextDir`, `DirLtr`, `DirRtl`, `DirAuto`, `Head`, `FieldUpdate`, `Keep`, `Replace`, `ListUpdate`, `KeepList`, `ReplaceList`, `AppendList`, `HeadPatch`, `escapeText`, `renderDocument`, `defaultHead`, `applyHeadPatch`, `mergePatch`, `emptyPatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `appendMetas`, `appendMeta`, `headLinks`, `appendLinks`, `appendLink`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
-- [Html/Style](#plylangkithtmlstyle): `styled`, `liveStyle`
+- [Html/Style](#plylangkithtmlstyle): `Styled`, `applyStyled`, `styled`
 - [Html/Island](#plylangkithtmlisland): `island`
 - [Html/Fragment](#plylangkithtmlfragment): `fragment`, `swapTarget`, `appendTo`, `prependTo`
 - [Live](#plylangkitlive): `LiveEvent`, `liveEvent`, `withEventType`, `withEventId`, `withRetry`, `liveRoute`, `broadcast`, `invalidateFragment`
@@ -776,18 +776,28 @@ data-props is written first. data-island keeps the module path.
 
 Bridge helpers connecting `@plylang/css` pure atomic `Style`s with `@plylang/dom` `Html` elements.
 
+### Classes
+
+#### `.class Styled v ;`
+
+Static or reactive `@plylang/css` style values accepted by `styled`.
+
+- `.applyStyled ( o. Styled v => ( Html o ) v -- ( Html o ) )`
+
+### Instances
+
+- `Styled Style`
+- `Styled ( Array Style )`
+- `Styled ( Maybe Style )`
+- `Styled Marker`
+- `StyleLike s => Styled ( Behavior s )`
+
 ### Words
 
-#### `.def styled ( StyleLike s => ( Html o ) s -- ( Html o ) ) ;`
+#### `.def styled ( Styled v => ( Html o ) v -- ( Html o ) ) ;`
 
-Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to an `Html` element.
-Compiles only surviving atomic slots (after right-biased overrides and shorthand eviction), registers them
-(SSR `<style>` cache or browser `CSSStyleSheet`), and skips adding `class` when empty (e.g. `S/none` or `Nothing`).
-
-#### `.def liveStyle ( StyleLike s => ( Html o ) ( Behavior s ) -- ( Html o ) ) ;`
-
-Reactively binds a `Behavior` of any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`)
-to an `Html` element's `class` attribute, injecting any newly-activated browser atoms in priority order.
+Attaches any static or reactive `@plylang/css` style (`Style`, `Array Style`, `Maybe Style`, `Marker`,
+or a `Behavior` of any of them) to an `Html` element.
 
 ---
 
