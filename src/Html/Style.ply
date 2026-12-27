@@ -1,30 +1,34 @@
-'' Bridge helpers connecting `@plylang/css` pure atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
+'' Bridge helpers connecting `@plylang/css` pure atomic `Style`s with `@plylang/dom` `Html` elements.
 
-.use "@plylang/prelude" equal not and concat append ;
-.use "@plylang/maybe" Maybe Nothing ;
+.use "@plylang/prelude" equal not and concat append map ;
+.use "@plylang/maybe" Maybe Just Nothing ;
 .use "@plylang/strings" contains ;
 .use "@plylang/css" Style StyleLike applyStyle none marker flexRow padding rem color hex ;
-.use "@plylang/reactive" Behavior ;
-.use "@plylang/dom" HasAttr render ;
-.use "@plylang/dom/Html" div attr ;
-.use "@plylang/dom/View" View bindAttr ;
+.use "@plylang/reactive" Behavior constant ;
+.use "@plylang/dom" Html render ;
+.use "@plylang/dom/Html" div attr liveMaybeAttr ;
 
-'' Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to a DOM element or `View`.
+.def nonEmptyClass ( Str -- ( Maybe Str ) )
+  dup "" equal
+  [ drop Nothing ]
+  [ Just ]
+  if ;
+
+'' Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to an `Html` element.
 '' Compiles only surviving atomic slots (after right-biased overrides and shorthand eviction), registers them
 '' (SSR `<style>` cache or browser `CSSStyleSheet`), and skips adding `class` when empty (e.g. `S/none` or `Nothing`).
-..def styled ( a s. HasAttr a, StyleLike s => a s -- a )
+..def styled ( StyleLike s => ( Html o ) s -- ( Html o ) )
   applyStyle
   dup "" equal
   [ drop ]
   [ "class" swap attr ]
-  if
-;
+  if ;
 
-'' Reactively binds any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) projected from the `Behavior`
-'' underneath a `View` to its `class` attribute, injecting any newly-activated browser atoms in priority order.
-..def bindStyle ( s t a. StyleLike t => ( Behavior s ) ( View a ) ( s -- t ) -- ( Behavior s ) ( View a ) )
-  [ call applyStyle ] cons "class" bindAttr
-;
+'' Reactively binds a `Behavior` of any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`)
+'' to an `Html` element's `class` attribute, injecting any newly-activated browser atoms in priority order.
+..def liveStyle ( StyleLike s => ( Html o ) ( Behavior s ) -- ( Html o ) )
+  [ applyStyle nonEmptyClass ] map
+  "class" swap liveMaybeAttr ;
 
 .def noStyle ( -- ( Maybe Style ) ) Nothing ;
 
@@ -33,16 +37,18 @@
   "#222222" hex color 1 rem padding concat
   dup2 [ <> swap append ] dip append div swap styled render
   unrot concat div swap styled render
-  equal
-;
+  equal ;
 
 .test "styledSkipsEmptyNoneAndNothing" < true >
   div none styled render "class=" contains not
   div noStyle styled render "class=" contains not
-  and
-;
+  and ;
 
 .test "styledAcceptsMarker" < true >
   "card" marker
-  div swap styled render "class=\"m" contains
-;
+  div swap styled render "class=\"m" contains ;
+
+.test "liveStyleRendersClassAndSkipsEmpty" < true >
+  div flexRow constant liveStyle render "class=" contains
+  div none constant liveStyle render "class=" contains not
+  and ;

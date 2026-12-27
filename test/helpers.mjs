@@ -7,8 +7,7 @@ import { makeTask, fork, cancel } from "@plylang/task/Core"
 import { Entry, fromEntries, lookup } from "@plylang/map"
 import { equal_str } from "@plylang/prelude/Setoid"
 import { lte_str } from "@plylang/prelude/Ord"
-import { main_, p, text as textNode } from "@plylang/dom/Html"
-import { childHtml } from "@plylang/dom/Core/Component"
+import { main_, p, text as textNode, child } from "@plylang/dom/Html"
 import { listen, serverPort, closeServer } from "../dist/Host/Node.js"
 import { contextOf } from "../dist/Http/Context.js"
 import { requestOf } from "../dist/Http/Request.js"
@@ -30,7 +29,7 @@ export function line(value) {
 }
 
 export function wrapMain(_ctx, slot) {
-  return childHtml(main_(), slot)
+  return child(main_(), slot)
 }
 
 export async function withRunning(app, run) {

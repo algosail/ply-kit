@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { Window } from "happy-dom"
-import { renderComponent } from "@plylang/dom/Core/Component"
+import { render } from "@plylang/dom"
 import { view } from "./fixtures/counter-island.mjs"
 import { hydratePage } from "../dist/Client/Hydrate.js"
 
@@ -12,7 +12,7 @@ const author = pathToFileURL(resolve(here, "./fixtures/counter-island.mjs")).hre
 
 describe("island SSR and hydration", () => {
   it("server-renders Island/Counter with data-island, data-props, and initial count", () => {
-    const html = renderComponent(view(4)).replaceAll("/_kit/app/dist/Island/Counter.js", author)
+    const html = render(view(4)).replaceAll("/_kit/app/dist/Island/Counter.js", author)
     assert.equal(html.includes('data-island="Island/Counter"'), true, html)
     assert.equal(html.includes("data-props"), true, html)
     assert.equal(html.includes("kit-island"), false, html)
@@ -22,7 +22,7 @@ describe("island SSR and hydration", () => {
   })
 
   it("hydrates Island/Counter with hydratePage(), updates reactively on clicks, and preserves the text node", async (t) => {
-    const html = renderComponent(view(4)).replaceAll("/_kit/app/dist/Island/Counter.js", author)
+    const html = render(view(4)).replaceAll("/_kit/app/dist/Island/Counter.js", author)
     const previous = {
       window: globalThis.window,
       document: globalThis.document,

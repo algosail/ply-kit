@@ -57,7 +57,7 @@ Runtime-agnostic core barrel. Import platform adapters from their subpaths:
 - [Middleware/Csp](#plylangkitmiddlewarecsp): `CspMode`, `Enforce`, `ReportOnly`, `CspPolicy`, `defaultCsp`, `setDirective`, `allowDirective`, `allowScript`, `allowStyle`, `reportOnly`, `csp`
 - [Middleware/Csrf](#plylangkitmiddlewarecsrf): `OriginPolicy`, `CheckSameOrigin`, `CheckTrustedOrigin`, `SkipOriginCheck`, `CsrfConfig`, `defaultCsrf`, `withTrustedOrigin`, `skipOriginCheck`, `allowInsecureCookie`, `csrfToken`, `csrfField`, `csrfWith`, `csrfMiddleware`
 - [Html/Document](#plylangkithtmldocument): `TextDir`, `DirLtr`, `DirRtl`, `DirAuto`, `Head`, `FieldUpdate`, `Keep`, `Replace`, `ListUpdate`, `KeepList`, `ReplaceList`, `AppendList`, `HeadPatch`, `escapeText`, `renderDocument`, `defaultHead`, `applyHeadPatch`, `mergePatch`, `emptyPatch`, `noHead`, `headTitle`, `headWith`, `clearHeadTitle`, `headMetas`, `appendMetas`, `appendMeta`, `headLinks`, `appendLinks`, `appendLink`, `htmlLang`, `htmlDir`, `metaTag`, `metaProp`, `linkTag`, `stylesheet`, `RenderedHtml`, `renderHtml`, `rawHtml`
-- [Html/Style](#plylangkithtmlstyle): `styled`, `bindStyle`
+- [Html/Style](#plylangkithtmlstyle): `styled`, `liveStyle`
 - [Html/Island](#plylangkithtmlisland): `island`
 - [Html/Fragment](#plylangkithtmlfragment): `fragment`, `swapTarget`, `appendTo`, `prependTo`
 - [Live](#plylangkitlive): `LiveEvent`, `liveEvent`, `withEventType`, `withEventId`, `withRetry`, `liveRoute`, `broadcast`, `invalidateFragment`
@@ -715,7 +715,7 @@ p "one" text "note" fragment div swap child "note" renderFragment  ' => "<p data
 p "one" text "note" fragment "other" renderFragment  ' => Nothing
 ```
 
-#### `.def fragment ( HasAttr a => a Str -- a ) ;`
+#### `.def fragment ( ( Html o ) Str -- ( Html o ) ) ;`
 
 Marks an element as a named partial fragment (data-kit-part).
 
@@ -723,7 +723,7 @@ Marks an element as a named partial fragment (data-kit-part).
 p "one" text "note" fragment render "<p data-kit-part=\"note\">one</p>" equal  ' => true
 ```
 
-#### `.def swapTarget ( HasAttr a => a Str -- a ) ;`
+#### `.def swapTarget ( ( Html o ) Str -- ( Html o ) ) ;`
 
 Aims a form or link at a named fragment (data-kit-into). Replacement writes no mode attribute.
 
@@ -731,7 +731,7 @@ Aims a form or link at a named fragment (data-kit-into). Replacement writes no m
 form "note" swapTarget render "data-kit-into=\"note\"" contains  ' => true
 ```
 
-#### `.def appendTo ( HasAttr a => a Str -- a ) ;`
+#### `.def appendTo ( ( Html o ) Str -- ( Html o ) ) ;`
 
 The response is inserted after the fragment's children.
 
@@ -739,7 +739,7 @@ The response is inserted after the fragment's children.
 a "feed" appendTo render "data-kit-mode=\"append\"" contains  ' => true
 ```
 
-#### `.def prependTo ( HasAttr a => a Str -- a ) ;`
+#### `.def prependTo ( ( Html o ) Str -- ( Html o ) ) ;`
 
 The response is inserted before the fragment's children.
 
@@ -765,7 +765,7 @@ data-props is written first, then data-island, on the view the author built.
 
 ### Words
 
-#### `.def island ( HasAttr a => b a Str -- a ) ;`
+#### `.def island ( b ( Html o ) Str -- ( Html o ) ) ;`
 
 The value under, the view, and the module path on top.
 data-props is written first. data-island keeps the module path.
@@ -774,20 +774,20 @@ data-props is written first. data-island keeps the module path.
 
 ## @plylang/kit/Html/Style
 
-Bridge helpers connecting `@plylang/css` pure atomic `Style`s with `@plylang/dom` elements and reactive `View`s.
+Bridge helpers connecting `@plylang/css` pure atomic `Style`s with `@plylang/dom` `Html` elements.
 
 ### Words
 
-#### `.def styled ( a s. HasAttr a, StyleLike s => a s -- a ) ;`
+#### `.def styled ( StyleLike s => ( Html o ) s -- ( Html o ) ) ;`
 
-Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to a DOM element or `View`.
+Attaches any `@plylang/css` `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) to an `Html` element.
 Compiles only surviving atomic slots (after right-biased overrides and shorthand eviction), registers them
 (SSR `<style>` cache or browser `CSSStyleSheet`), and skips adding `class` when empty (e.g. `S/none` or `Nothing`).
 
-#### `.def bindStyle ( s t a. StyleLike t => ( Behavior s ) ( View a ) ( s -- t ) -- ( Behavior s ) ( View a ) ) ;`
+#### `.def liveStyle ( StyleLike s => ( Html o ) ( Behavior s ) -- ( Html o ) ) ;`
 
-Reactively binds any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`) projected from the `Behavior`
-underneath a `View` to its `class` attribute, injecting any newly-activated browser atoms in priority order.
+Reactively binds a `Behavior` of any `StyleLike` (`Style`, `Array Style`, `Maybe Style`, `Marker`)
+to an `Html` element's `class` attribute, injecting any newly-activated browser atoms in priority order.
 
 ---
 

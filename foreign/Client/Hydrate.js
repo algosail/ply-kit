@@ -1,12 +1,7 @@
 // Thin island hydration runtime. Navigation and /live logic live in Client/Navigate.ply.
 
 import { perform } from "@plylang/effect"
-import { hydrateComponent, hydrateHtml } from "@plylang/dom/Core/Component"
-
-function hydrateView(node, view) {
-  if (view != null && view.$$tag === "Component") return hydrateComponent(node, view)
-  return hydrateHtml(node, view)
-}
+import { hydrate } from "@plylang/dom"
 
 const claimed = new WeakSet()
 const stops = new WeakMap()
@@ -68,7 +63,7 @@ async function openIsland(el) {
   const word = loaded.view
   if (typeof word !== "function") return
   const view = word(read.props.data)
-  const stop = perform(hydrateView(el, view))
+  const stop = perform(hydrate(el, view))
   stops.set(el, stop)
 }
 

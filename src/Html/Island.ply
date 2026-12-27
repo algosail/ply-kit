@@ -2,7 +2,7 @@
 '' data-props is written first, then data-island, on the view the author built.
 
 .use "@plylang/prelude" concat ;
-.use "@plylang/dom" HasAttr attr ;
+.use "@plylang/dom" Html attr ;
 
 '' { "url", "data" }. data is the value the island starts from.
 .foreign propsText ( a Str -- Str ) ;
@@ -12,10 +12,9 @@
 
 '' The value under, the view, and the module path on top.
 '' data-props is written first. data-island keeps the module path.
-..def island ( HasAttr a => b a Str -- a )
+..def island ( b ( Html o ) Str -- ( Html o ) )
   swapd
   dup moduleUrl
   rot swap propsText
   rot "data-props" rot attr
-  "data-island" rot attr
-;
+  "data-island" rot attr ;

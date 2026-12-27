@@ -2,7 +2,6 @@ import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { Just, Nothing } from "@plylang/maybe"
-import { attrHtml } from "@plylang/dom/Core/Component"
 import { p, text as textNode } from "@plylang/dom/Html"
 import {
   page,
@@ -301,8 +300,7 @@ describe("routing, pages, layouts, and parts", () => {
   })
 
   it("serves kit-part partial swaps and sets Vary: kit-part", async () => {
-    const hasAttr = { attr: attrHtml }
-    const regionApp = application([page("/", () => fragment(hasAttr, textNode(p(), "one"), "note"))])
+    const regionApp = application([page("/", () => fragment(textNode(p(), "one"), "note"))])
 
     await withRunning(regionApp, async (base) => {
       const whole = await fetch(`${base}/`)

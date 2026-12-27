@@ -7,7 +7,7 @@
 .use "@plylang/maybe" Maybe Just Nothing ;
 .use "@plylang/strings" length contains charAt ;
 .use "@plylang/map" emptyMap insert ;
-.use "@plylang/dom" Html HasAttr findByAttr render ;
+.use "@plylang/dom" Html findByAttr render ;
 .use "@plylang/dom/Html" attr p div a form text child ;
 .use "Http/Request" Request requestHeader requestOf ;
 
@@ -61,39 +61,36 @@
 .example "missedRegion" < Nothing > p "one" text "note" fragment "other" renderFragment ;
 
 '' data-kit-part or data-kit-into. An unacceptable name leaves the view alone.
-.def withName ( HasAttr a => a Str Str -- a )
+.def withName ( ( Html o ) Str Str -- ( Html o ) )
   over isValidFragmentName
   [ swap attr ]
   [ drop2 ]
-  if
-;
+  if ;
 
 '' Marks an element as a named partial fragment (data-kit-part).
-..def fragment ( HasAttr a => a Str -- a ) "data-kit-part" withName ;
+..def fragment ( ( Html o ) Str -- ( Html o ) ) "data-kit-part" withName ;
 
 .example "parted" < true >
-  p "one" text "note" fragment render "<p data-kit-part=\"note\">one</p>" equal
-;
+  p "one" text "note" fragment render "<p data-kit-part=\"note\">one</p>" equal ;
 
 '' Aims a form or link at a named fragment (data-kit-into). Replacement writes no mode attribute.
-..def swapTarget ( HasAttr a => a Str -- a ) "data-kit-into" withName ;
+..def swapTarget ( ( Html o ) Str -- ( Html o ) ) "data-kit-into" withName ;
 
 .example "aimedAt" < true > form "note" swapTarget render "data-kit-into=\"note\"" contains ;
 
-.def aimed ( HasAttr a => a Str Str -- a )
+.def aimed ( ( Html o ) Str Str -- ( Html o ) )
   over isValidFragmentName
   [ [ swapTarget ] dip "data-kit-mode" swap attr ]
   [ drop2 ]
-  if
-;
+  if ;
 
 '' The response is inserted after the fragment's children.
-..def appendTo ( HasAttr a => a Str -- a ) "append" aimed ;
+..def appendTo ( ( Html o ) Str -- ( Html o ) ) "append" aimed ;
 
 .example "grown" < true > a "feed" appendTo render "data-kit-mode=\"append\"" contains ;
 
 '' The response is inserted before the fragment's children.
-..def prependTo ( HasAttr a => a Str -- a ) "prepend" aimed ;
+..def prependTo ( ( Html o ) Str -- ( Html o ) ) "prepend" aimed ;
 
 .example "earlier" < true > a "feed" prependTo render "data-kit-mode=\"prepend\"" contains ;
 

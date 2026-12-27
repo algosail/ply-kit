@@ -5,8 +5,7 @@
 .use "@plylang/maybe" Maybe Just Nothing fromMaybe ;
 .use "@plylang/strings" replaceAll joinWith contains ;
 .use "@plylang/css" usedStyleTags ;
-.use "@plylang/dom" Html collectClasses ;
-.use "@plylang/dom/Core/Component" renderHtml .domRenderHtml ;
+.use "@plylang/dom" Html collectClasses render ;
 .use "Http/Crypto" sha256Base64 ;
 
 .data CssChunk
@@ -97,8 +96,7 @@
 '' Renders the Html view and gathers its CSS styles from the class names it wears.
 ..def renderHtml ( ( Html v ) -- RenderedHtml )
   dup collectClasses " " joinWith wornStyle
-  swap domRenderHtml swap <> RenderedHtml
-;
+  swap render swap <> RenderedHtml ;
 
 '' Style, then the body. A partial fragment response is this string.
 ..def fragmentHtml ( RenderedHtml -- Str )
