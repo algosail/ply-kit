@@ -4,9 +4,11 @@ import { mapBehavior } from "@plylang/reactive/Behavior"
 import { clicked } from "@plylang/dom"
 import { button, span, text, child } from "@plylang/dom/Html"
 import { staticTextNode, liveTextNode, behaviorTextJust } from "@plylang/dom/Core/Element"
+import { addSingleChild } from "@plylang/dom/Core/Combine"
 
 const textStr = { textNode: staticTextNode }
 const textBehStr = { textNode: (b) => behaviorTextJust({ behaviorTextNode: liveTextNode }, b) }
+const childHtml = { appendChild: addSingleChild }
 
 export function innerLabel(count) {
   return text(textBehStr, span(), mapBehavior(count, String))
@@ -20,5 +22,5 @@ export function counter(initial) {
   const btn = text(textStr, button(), "Pull")
   const count = runNow(accum(clicked(btn), initial, (_ev, n) => n + 1))
   const label = innerLabel(count)
-  return child(child(span(), btn), label)
+  return child(childHtml, child(childHtml, span(), btn), label)
 }
