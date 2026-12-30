@@ -7,8 +7,9 @@
 .use "@plylang/maybe" Maybe Just Nothing ;
 .use "@plylang/strings" length contains charAt ;
 .use "@plylang/map" emptyMap insert ;
-.use "@plylang/dom" Html findByAttr render ;
-.use "@plylang/dom/Html" attr p div a form text child ;
+.use "@plylang/dom" Html findByAttr text child render ;
+.use "@plylang/dom/Html" p div a form ;
+.use "@plylang/dom/Attr" attr ;
 .use "Http/Request" Request requestHeader requestOf ;
 
 '' Letters, digits, _, and -.

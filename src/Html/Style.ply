@@ -6,7 +6,8 @@
 .use "@plylang/css" Style Marker StyleLike applyStyle none marker flexRow padding rem color hex ;
 .use "@plylang/reactive" Behavior constant ;
 .use "@plylang/dom" Html render ;
-.use "@plylang/dom/Html" div attr ;
+.use "@plylang/dom/Html" div ;
+.use "@plylang/dom/Attr" attr ;
 
 .def nonEmptyClass ( Str -- ( Maybe Str ) )
   dup "" equal

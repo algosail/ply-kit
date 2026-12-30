@@ -5,8 +5,8 @@
 .use "@plylang/prelude" concat show of ;
 .use "@plylang/maybe" Maybe ;
 .use "@plylang/task" Task ;
-.use "@plylang/dom" Html ;
-.use "@plylang/dom/Html" main_ p text child ;
+.use "@plylang/dom" Html text child ;
+.use "@plylang/dom/Html" main_ p ;
 .use "Route" Route ;
 .use "Http/Request" Request ;
 .use "Http/Response" Response ;

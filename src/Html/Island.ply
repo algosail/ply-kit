@@ -2,8 +2,9 @@
 '' Calls an island function from `src/Island/` with serializable props and marks
 '' the root element with `data-props` and `data-island` during SSR.
 
-.use "@plylang/dom" Html attr render ;
-.use "@plylang/dom/Html" span text ;
+.use "@plylang/dom" Html text render ;
+.use "@plylang/dom/Html" span ;
+.use "@plylang/dom/Attr" attr ;
 
 .foreign runIsland ( a ( a -- ( Html o ) ) ( ( Html o ) Str Str -- ( Html o ) ) -- ( Html o ) ) ;
 

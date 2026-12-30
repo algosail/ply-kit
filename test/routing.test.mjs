@@ -2,7 +2,8 @@ import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { Just, Nothing } from "@plylang/maybe"
-import { p, text as textNode } from "@plylang/dom/Html"
+import { text as textNode } from "@plylang/dom"
+import { p } from "@plylang/dom/Html"
 import { staticTextNode } from "@plylang/dom/Core/Element"
 import {
   page,

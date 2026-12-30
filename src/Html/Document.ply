@@ -8,7 +8,8 @@
 .use "@plylang/maybe" Maybe Just Nothing ;
 .use "@plylang/strings" replaceAll contains ;
 .use "@plylang/map" Map emptyMap insert foldWithKey ;
-.use "@plylang/dom/Html" div span text ;
+.use "@plylang/dom" text ;
+.use "@plylang/dom/Html" div span ;
 .use "Http/Context" Context ;
 .use "Html/Render" importMapText ;
 
